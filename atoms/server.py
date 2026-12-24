@@ -1,8 +1,9 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 """The local server: gives the page its files, runs the picture jobs, asks the director. Standard library only.
 
-It answers this computer only (127.0.0.1), and only its own page: the Host must be ours (no DNS tricks), and every POST
-needs our Origin and an X-Atoms header, which another website cannot send without permission it will not get.
+It answers this computer only (127.0.0.1), and only its own page and its own website (SITES), which then works with the app
+on the visitor's computer: the Host must be ours (no DNS tricks), and every POST needs one of these Origins and an X-Atoms
+header, which another website cannot send without permission it will not get.
 """
 import argparse
 import base64
@@ -36,7 +37,8 @@ MAX_PICTURE, MAX_JSON = 60_000_000, 12_000_000
 ID = re.compile(r"[0-9a-f]{16}")
 CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-GRACE, LOST = 5, 60                         # seconds the app waits after the last tab said goodbye, or just vanished
+SITES = {"https://adamspencerbarnett-afk.github.io"}        # websites that may use this app; --site adds one
+GRACE, LOST, AWAY = 5, 60, 15                         # seconds the app waits after the last tab said goodbye, or just vanished; AWAY: vanished from the website, whose goodbye browsers drop
 jobs: dict[str, dict] = {}
 gpu = threading.Lock()                      # one heavy job at a time
 director_turn = threading.Lock()
@@ -155,11 +157,11 @@ class Tabs:
         with self.lock:
             self.open, self.end = self.open + 1, None
 
-    def go(self) -> None:
+    def go(self, wait: float) -> None:
         with self.lock:
             self.open -= 1
             if self.open == 0 and self.end is None:                     # a crash, or a goodbye that is still on its way
-                self.end = time.monotonic() + LOST
+                self.end = time.monotonic() + wait
 
     def bye(self) -> None:
         """A tab says it is closing (a reload does too, and is back within the grace time)."""
@@ -195,19 +197,29 @@ class Handler(BaseHTTPRequestHandler):
                      "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                      "Cross-Origin-Resource-Policy": "same-origin"}.items():
             self.send_header(k, v)
+        self.allow()
         if code >= 400:                                             # the body may be unread: do not reuse the connection
             self.send_header("Connection", "close")
             self.close_connection = True
         self.end_headers()
         self.wfile.write(data)
 
-    def guard(self, post: bool) -> None:
+    def allow(self) -> None:
+        """Lets our own website, and no other, read the answer."""
+        self.send_header("Vary", "Origin")
+        if self.headers.get("Origin") in SITES and self.path.startswith("/api/"):
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+
+    def ours(self) -> set[str]:
         port = self.server.server_address[1]
-        ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def guard(self, post: bool) -> None:
+        ours = self.ours()
         if self.headers.get("Host") not in ours:
             raise Refused(403, "Open the app at its own address.")
         marked = self.headers.get("X-Atoms") == "1" or self.path == "/api/bye"      # a closing tab cannot send the mark
-        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} or not marked):
+        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} | SITES or not marked):
             raise Refused(403, "Only the app's own page can do this.")
 
     def body(self, limit: int) -> bytes:
@@ -248,17 +260,36 @@ class Handler(BaseHTTPRequestHandler):
             print(f"{self.path}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             self.send({"error": "Something went wrong. The terminal has the details."}, code=500)
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:                                     # a tab that closed in the middle of something
+            pass
+
     def do_GET(self):
         self.answer(False)
 
     def do_POST(self):
         self.answer(True)
 
+    def do_OPTIONS(self):
+        """The browser asks first whether our website may send a picture here."""
+        good = self.headers.get("Host") in self.ours() and self.headers.get("Origin") in SITES and self.path.startswith("/api/")
+        self.send_response(204 if good else 403)
+        self.allow()
+        if good:
+            for k, v in {"Methods": "GET, POST", "Headers": "X-Atoms, Content-Type", "Private-Network": "true"}.items():
+                self.send_header("Access-Control-Allow-" + k, v)
+            self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def hold(self) -> None:
         """One open tab: an event stream that says nothing and ends when the tab does."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
+        self.allow()
         self.end_headers()
         self.close_connection = True
         tabs.come()
@@ -269,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            tabs.go()
+            tabs.go(AWAY if self.headers.get("Origin") in SITES else LOST)
 
     def get(self, path: str) -> None:
         if path == "/api/tab":
@@ -360,7 +391,13 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8353)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--stay", action="store_true", help="keep running after the last tab is closed")
+    ap.add_argument("--site", metavar="URL", help="your own copy of the website that may use this app, such as https://name.github.io")
     a = ap.parse_args()
+    if a.site:
+        u = urlsplit(a.site)
+        if u.scheme not in ("http", "https") or not u.netloc:
+            sys.exit("--site needs a full address, such as https://name.github.io")
+        SITES.add(f"{u.scheme}://{u.netloc}".lower())
     try:
         server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     except OSError:

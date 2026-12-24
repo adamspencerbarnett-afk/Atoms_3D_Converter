@@ -21,7 +21,7 @@
   <nav><a href="#prompts">Prompts</a><a href="#laser">On your laser</a><a href="#get">Get the app</a><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter">GitHub</a></nav>
 </header>
 
-<!-- The example picture and its crystal, drawn live by the same engine the app uses -->
+<!-- The example pictures and their crystals, made beforehand with the app: nothing is converted here -->
 <main id="top">
 <section id="hero">
   <div id="stage"><canvas id="view" aria-label="The picture as laser dots in a crystal. Drag to turn it."></canvas>
@@ -29,12 +29,21 @@
   <div class="words">
     <h1>Turn a picture into a&nbsp;crystal.</h1>
     <p>A picture goes in. A file of laser dots comes out, ready to engrave inside glass. Change the size and every dot is laid again, so they never sit close enough to crack it.</p>
-    <p class="go"><a class="main" href="web/">Open the live demo</a> <a href="#get">Get the app, free</a></p>
+    <div class="go"><input id="file" type="file" accept="image/*" multiple><label class="main" for="file">Upload image</label> <a href="#get">Get the app, free</a></div>
+    <p class="hint">Photo relief or full 3D. The app on your computer converts it, so your picture is not sent to this website. For full 3D, choose the front, side and back together.</p>
   </div>
-  <figure id="photo"><img id="pic" src="web/example/portrait.jpg" alt="Example: portrait of a woman with dark wavy hair, looking to one side"><figcaption>The picture</figcaption>
-    <div class="pick" role="group" aria-label="Example"><button data-example="portrait" aria-pressed="true">Portrait</button><button data-example="cat" aria-pressed="false">Cat</button></div></figure>
+  <figure id="photo"><img id="pic" src="web/example/portrait.jpg" alt="Portrait of a woman with dark wavy hair, looking to one side"><figcaption id="how">One picture, photo relief</figcaption>
+    <div class="pick" role="group" aria-label="Example">
+      <button data-example="portrait" aria-pressed="true"><img src="home/pics/portrait-small.jpg" alt="">Portrait</button>
+      <button data-example="cat" aria-pressed="false"><img src="home/pics/cat-small.jpg" alt="">Cat</button>
+      <button data-example="fantasy" aria-pressed="false"><img src="home/pics/fantasy-small.jpg" alt="">Fantasy</button>
+      <button data-example="soldier" aria-pressed="false"><img src="home/pics/soldier-small.jpg" alt="">Soldier</button>
+      <button data-example="robot" aria-pressed="false"><img src="home/pics/robot-small.jpg" alt="">Robot</button>
+      <button data-example="knight" aria-pressed="false"><img src="home/pics/knight-small.jpg" alt="">Knight</button>
+    </div></figure>
   <div id="bench">
-    <label for="size">Size</label><input id="size" type="range" min="25" max="100" value="50"><output id="o-size">50 mm</output>
+    <span id="l-size">Size</span>
+    <div class="sizes" role="group" aria-labelledby="l-size"><button data-size="30" aria-pressed="false">30 mm</button><button data-size="50" aria-pressed="true">50 mm</button><button data-size="80" aria-pressed="false">80 mm</button></div>
     <dl><div><dt>Closest dots</dt><dd id="gap">–</dd></div><div><dt>Laser dots</dt><dd id="count">–</dd></div><div><dt>Check</dt><dd id="check">–</dd></div></dl>
   </div>
 </section>
@@ -51,8 +60,8 @@
     <div><h3>Full 3D from front, side and back</h3><p>The whole subject, all the way round. Give it the three views in one picture, or choose three pictures at once. The app finds the views and builds the shape in 2 to 5 minutes on a large graphics card.</p></div>
   </div>
   <div class="way">
-    <div class="pair wide"><img src="home/cup.jpg" alt="A photo of a red coffee cup on a saucer" loading="lazy"><img src="home/cup-turning.webp" alt="The cup as dots in a turning crystal" loading="lazy"></div>
-    <div><h3>Full 3D from one picture</h3><p>Works too, but the sides the photo does not show are a guess: here the cup gained a foot under its saucer.</p></div>
+    <div class="pair"><img src="home/pics/knight.jpg" alt="A knight in armour leaning on his sword, seen from the front" loading="lazy"><img src="home/knight-turning.webp" alt="The knight as dots in a turning crystal" loading="lazy"></div>
+    <div><h3>Full 3D from one picture</h3><p>This knight was made from his front view alone. The app works out the sides and the back, so they are a guess. When you have a side and a back view, use them.</p></div>
   </div>
 </section>
 
@@ -84,7 +93,7 @@
   <h2>Test it on your laser</h2>
   <p>You need a laser made for engraving <em>inside</em> glass (a pulsed green or UV one) and optical crystal such as K9.</p>
   <ol>
-    <li><h3>Engrave the test crystal first</h3><p>In the app or the demo, open <b>Machine</b> and choose <b>Save test crystal</b>. It holds six small patches, from 0.14 mm between dots down to 0.07 mm, on an 80 × 50 × 50 mm block.</p></li>
+    <li><h3>Engrave the test crystal first</h3><p><a href="web/">Open the converter</a>, then <b>Machine</b>, and choose <b>Save test crystal</b>. It holds six small patches, from 0.14 mm between dots down to 0.07 mm, on an 80 × 50 × 50 mm block.</p></li>
     <li><h3>Find your safe gap</h3><p>Look for the tightest patch with no cracks and no yellow haze. Enter the <em>next wider</em> gap under <b>Machine</b>. The app never goes below it.</p></li>
     <li><h3>Save your picture</h3><p>Set the size, then <b>Engrave file</b> and <b>Save file</b>. PLY suits xTool Studio and most programs; XYZ and DXF are there for others.</p></li>
     <li><h3>Open it in your laser software</h3><p>Enter the crystal's real size and its refractive index (about 1.5 for K9). Compare the measures with the setup sheet the app shows. <strong>Do not resize or turn the dots there.</strong></p></li>
@@ -97,20 +106,22 @@
 <!-- Install -->
 <section id="get">
   <h2>Get the app</h2>
-  <p>This page cannot convert your own pictures: the models that read them are too large for a web page. The app runs on your computer, and your pictures stay there.</p>
-  <pre>git clone https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter.git
-cd Atoms_3D_Converter
-./setup.sh      # once, about 5 GB
-./run.sh</pre>
-  <p>It opens in your browser and stops by itself when you close its last tab.</p>
-  <p>For Linux, with <a href="https://docs.astral.sh/uv/">uv</a>. An NVIDIA card makes it quick; without one it is slower. Full 3D is optional: <code>./setup.sh --full3d</code>, about 24 GB more and a 24 GB NVIDIA card.</p>
+  <p><b>Upload image</b> on this page needs the app: its picture models are too large for a web page. Start the app, and this website works with it. Your pictures stay on your computer.</p>
+  <ul>
+    <li>For Linux. Setup is done once and downloads about 5 GB.</li>
+    <li>An NVIDIA card makes it quick; without one it is slower.</li>
+    <li>Full 3D is optional: about 24 GB more, and an NVIDIA card with 24 GB.</li>
+    <li>It stops by itself when you close its last tab.</li>
+    <li>Use it here with Chrome, Edge or Firefox, or at its own address, which it opens by itself.</li>
+  </ul>
+  <p>The <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter#run-it-on-your-computer">setup guide</a> has the steps.</p>
   <p>You can also <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter#the-website-version">host this website yourself</a>, on GitHub Pages or on your own computer.</p>
 </section>
 </main>
 
 <footer>
   <p>Developed by Adam S. Barnett. <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/LICENSE">MIT License</a>: free for anyone, also for commercial use. <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/THIRD-PARTY.md">Models and libraries used</a> keep their own licences. Full 3D is Built with DINOv3.</p>
-  <p>Cat photo by Stefan van der Walt and coffee photo by Rachel Michetti, both CC0.</p>
+  <p>Cat photo by Stefan van der Walt, CC0. The other pictures were made with AI and show no real person.</p>
 </footer>
 <div id="said" role="status" hidden></div>
 <script type="module" src="home/home.js"></script>

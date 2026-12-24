@@ -60,6 +60,24 @@ def test_other_websites_are_refused(app):
     assert app("POST", "/api/picture", png(), Origin=None)[0] == 403
     assert app("POST", "/api/picture", png(), X_Atoms=None)[0] == 403
     assert app("POST", "/api/bye", b"bye", Origin="http://evil.example")[0] == 403
+    code, _, r = app("OPTIONS", "/api/picture", Origin="http://evil.example")
+    assert code == 403 and r.getheader("Access-Control-Allow-Origin") is None
+    assert app("GET", "/api/status", Origin="http://evil.example")[2].getheader("Access-Control-Allow-Origin") is None
+
+
+def test_the_apps_own_website_may_use_it(app):
+    site = "https://adamspencerbarnett-afk.github.io"
+    code, _, r = app("OPTIONS", "/api/picture", Origin=site)
+    assert code == 204 and r.getheader("Access-Control-Allow-Origin") == site and "X-Atoms" in r.getheader("Access-Control-Allow-Headers")
+    code, _, r = app("POST", "/api/picture", png(), Origin=site)
+    assert code == 200 and r.getheader("Access-Control-Allow-Origin") == site
+    code, _, r = app("POST", "/api/picture", b"not a picture", Origin=site)        # the page must be able to read why
+    assert code == 422 and r.getheader("Access-Control-Allow-Origin") == site
+    assert app("POST", "/api/picture", png(), Origin=site, X_Atoms=None)[0] == 403
+    assert app("OPTIONS", "/api/picture", Origin=site, Host="evil.example")[0] == 403
+    for near in (site + ".evil.example", "http://adamspencerbarnett-afk.github.io", "null"):
+        assert app("POST", "/api/picture", png(), Origin=near)[0] == 403
+    assert app("GET", "/", Origin=site)[2].getheader("Access-Control-Allow-Origin") is None      # the answers only, not the page
 
 
 def test_pictures_in_and_bad_files_out(app, tmp_path):
@@ -113,6 +131,21 @@ def test_the_app_stops_with_its_last_tab(app, monkeypatch):
     assert server.tabs.open == 0 and not server.tabs.over()
     app("POST", "/api/bye", b"{}")
     time.sleep(0.5)
+    assert server.tabs.over()
+
+
+def test_a_closed_website_tab_needs_no_goodbye(app, monkeypatch):
+    monkeypatch.setattr(server, "tabs", server.Tabs())
+    monkeypatch.setattr(server, "AWAY", 0.3)
+    c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=5)
+    c.request("GET", "/api/tab", headers={"Origin": "https://adamspencerbarnett-afk.github.io"})
+    r = c.getresponse()
+    assert r.getheader("Access-Control-Allow-Origin") and r.fp.readline() == b": open\n"
+    time.sleep(0.5)
+    assert not server.tabs.over()
+    r.close()
+    c.close()
+    time.sleep(0.7)
     assert server.tabs.over()
 
 

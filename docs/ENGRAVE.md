@@ -9,7 +9,7 @@ engraving) and clear optical crystal such as K9 or BK7. A CO2, diode or normal f
 > Files from this app have not been tried on a real machine by the developer yet. Do the test crystal first.
 
 ## 1. Tell the app about your machine
-Open **Machine** in the app (or in the [live demo](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/web/)):
+Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/web/)):
 - **Work area:** for example 70 x 70 x 150 for the xTool F2 Ultra UV.
 - **Crystal in the machine:** lying on its back, or standing upright.
 - **Zero point:** the middle of the crystal, or its corner. Use what your laser software uses.

@@ -9,9 +9,9 @@ the rest from their makers.
 |---|---|---|
 | [Three.js](https://github.com/mrdoob/three.js) r170, **included** in `web/vendor/three` | drawing the crystal | MIT, [copy](web/vendor/three/LICENSE). Only the import paths of its add-ons were changed |
 | [Saira](https://github.com/Omnibus-Type/Saira) typeface, **included** in `web/fonts` | text on the pages | SIL Open Font License 1.1, [copy](web/fonts/OFL.txt) |
-| Cat photo by Stefan van der Walt, coffee photo by Rachel Michetti, from [scikit-image](https://github.com/scikit-image/scikit-image), **included** | examples | CC0 |
+| Cat photo by Stefan van der Walt, from [scikit-image](https://github.com/scikit-image/scikit-image), **included** | examples | CC0 |
 
-The portrait and the robot pictures were made with AI by the developer. They show no real person.
+The portrait, fantasy, soldier, robot and knight pictures were made with AI by the developer. They show no real person.
 
 ## Models
 | Model | Used for | Licence |

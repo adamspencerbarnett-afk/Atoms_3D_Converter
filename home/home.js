@@ -1,67 +1,78 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// The home page: the example picture as a live crystal, a size slider, and prompts to copy.
+// The home page: ready-made example crystals to turn and compare, and prompts to copy. Nothing is converted here.
 import { Stage } from '../web/stage.js';
-import { loadShape } from '../web/engine/shape.js';
-import { MACHINE } from '../web/engine/auto.js';
 import { PROMPTS } from '../web/prompts.js';
-import { EXAMPLES } from '../web/example/examples.js';
+import { give } from '../web/handoff.js';
+import { read } from './crystal.js';
 
+const RELIEF = 'One picture, photo relief', EXAMPLES = {
+  portrait: { how: RELIEF, alt: 'Portrait of a woman with dark wavy hair, looking to one side', pic: 'web/example/portrait.jpg' },
+  cat: { how: RELIEF, alt: 'Close photo of a ginger cat', pic: 'web/example/cat.jpg' },
+  fantasy: { how: RELIEF, alt: 'Painted portrait of a woman with long purple hair', pic: 'home/pics/fantasy.jpg' },
+  soldier: { how: RELIEF, alt: 'Portrait of a soldier in a helmet', pic: 'home/pics/soldier.jpg' },
+  robot: { how: 'Front, side and back, full 3D', alt: 'A white robot seen from the front, the side and the back', pic: 'home/robot.jpg', round: true },
+  knight: { how: 'One picture, full 3D', alt: 'A knight in armour leaning on his sword', pic: 'home/pics/knight.jpg', round: true },
+};
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let name = 'portrait', laid = 50, touched = false;
+let name = 'portrait', size = 50, touched = false;
 
-// ---------------------------------------------------------------- the dot engine, in its own thread
-const worker = new Worker('web/engine/worker.js', { type: 'module' }), waiting = new Map();
-let calls = 0;
-worker.onmessage = ({ data }) => {
-  if (!data.done) return;
-  const w = waiting.get(data.id);
-  waiting.delete(data.id);
-  if (data.error) w?.no(new Error(data.error)); else w?.yes(data);
-};
-function engine(job, data = {}, move = []) {
-  const id = ++calls;
-  return new Promise((yes, no) => { waiting.set(id, { yes, no }); worker.postMessage({ id, job, ...data }, move); });
+// ---------------------------------------------------------------- the crystals: fetched once, kept, the likely next ones ahead of time
+const kept = new Map();
+function crystal(which, mm) {
+  const key = `${which}-${mm}`;
+  if (!kept.has(key)) {
+    kept.set(key, (async () => {
+      const r = await fetch(`home/crystals/${key}.bin`);
+      if (!r.ok) throw new Error('The example could not be loaded.');
+      return read(new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
+    })().catch((e) => { kept.delete(key); throw e; }));
+  }
+  return kept.get(key);
 }
+async function ahead() {
+  for (const n of Object.keys(EXAMPLES)) { new Image().src = EXAMPLES[n].pic; await crystal(n, 50); }
+}
+const press = (kind, value) => { for (const b of document.querySelectorAll(`[data-${kind}]`)) b.setAttribute('aria-pressed', b.dataset[kind] === String(value)); };
 
-/** Lay the dots for the size on the slider, show them and what the check found. */
-async function lay(play = false) {
-  const size = +$('size').value, e = EXAMPLES[name];
-  $('check').textContent = 'laying dots…';
-  const r = await engine('lay', { settings: { size, depth: size * e.depth, detail: 'standard', block: 'auto' }, machine: MACHINE });
-  if (r.skipped) return;
-  const tone = { ...e, level: r.plan.level, front: r.plan.front };
-  laid = size;
-  stage.setTone(tone);
-  stage.setBlock(r.plan.block);
-  stage.setDots(r.dots, play);
-  ['width', 'height', 'depth'].forEach((k, i) => { $('l-' + k).textContent = `${r.plan.block[i]} mm`; });
-  const { shown } = await engine('count', { tone });
-  $('gap').textContent = `${r.plan.gapXY.toFixed(3)} mm`;
-  $('count').textContent = shown.toLocaleString('en');
-  $('check').textContent = r.check.tooClose === 0 && r.check.wall >= MACHINE.wall ? 'safe' : 'not safe';
-}
-async function show(which) {
-  name = which;
-  $('pic').src = `web/example/${which}.jpg`;
-  $('pic').alt = which === 'cat' ? 'Example: close photo of a ginger cat' : 'Example: portrait of a woman with dark wavy hair, looking to one side';
-  for (const b of document.querySelectorAll('[data-example]')) b.setAttribute('aria-pressed', b.dataset.example === which);
-  stage.scan(true);
-  const buffer = await loadShape(`web/example/${which}.bin`);
-  if (name !== which) return;
-  await engine('shape', { buffer }, [buffer]);
-  await lay(true);
+async function show(which, mm, play = false) {
+  const e = EXAMPLES[which], key = `${which}-${mm}`;
+  [name, size] = [which, mm];
+  press('example', which);
+  press('size', mm);
+  if (!$('pic').src.endsWith(e.pic)) { $('pic').src = e.pic; $('pic').alt = e.alt; }
+  $('how').textContent = e.how;
+  const slow = setTimeout(() => stage.scan(true), 150);       // only seen when the file is still on its way
+  let c;
+  try { c = await crystal(which, mm); } finally { clearTimeout(slow); }
+  if (key !== `${name}-${size}`) return;                      // someone clicked on
+  stage.setTone({ brightness: 0, contrast: 0, sculpt: 0, light: [0, 0], front: c.front });
+  stage.setBlock(c.block);
+  stage.setDots({ xyz: c.xyz, normal: new Int8Array(c.xyz.length), lum: new Uint8Array(c.count).fill(255), rank: new Float32Array(c.count) }, play);
+  ['width', 'height', 'depth'].forEach((k, i) => { $('l-' + k).textContent = `${c.block[i]} mm`; });
+  $('gap').textContent = `${c.gap.toFixed(3)} mm`;
+  $('count').textContent = c.count.toLocaleString('en');
+  $('check').textContent = 'safe';                            // make.mjs writes no other kind
+  for (const other of [30, 80]) crystal(which, other).catch(() => {});
 }
 const fail = () => { stage.scan(false); $('check').textContent = 'could not load'; };
 
 // ---------------------------------------------------------------- controls
-const slide = () => { const v = +$('size').value; $('o-size').textContent = `${v} mm`; $('size').style.setProperty('--at', `${((v - 25) / 75) * 100}%`); return v; };
-$('size').addEventListener('input', () => { const k = slide() / laid; stage.stretch(k, k); });
-$('size').addEventListener('change', () => lay().catch(fail));
-for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => show(b.dataset.example).catch(fail));
+for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => show(b.dataset.example, size).catch(fail));
+for (const b of document.querySelectorAll('[data-size]')) b.addEventListener('click', () => show(name, +b.dataset.size).catch(fail));
 $('view').addEventListener('pointerdown', () => { touched = true; });
 $('view').addEventListener('wheel', (e) => e.stopImmediatePropagation(), { capture: true });   // the wheel scrolls the page here
+
+/** A picture chosen or dropped here goes on to the converter. */
+async function convert(files) {
+  if (!files.length) return;
+  try { await give(files); } catch { /* private window: choose it again there */ }
+  location.href = 'web/';
+}
+$('file').addEventListener('change', (e) => convert([...e.target.files]));
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); convert([...e.dataTransfer.files]); });
 
 let timer;
 function said(text) { $('said').textContent = text; $('said').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('said').hidden = true; }, 5000); }
@@ -85,14 +96,22 @@ function room() {
 addEventListener('resize', room);
 $('pic').addEventListener('load', room);
 room();
-slide();
 stage.setBlock([50, 80, 50], true);
-show('portrait').catch(fail);
+show('portrait', 50, true).then(ahead).catch(fail);
 
-// The crystal swings from side to side until someone takes hold of it.
-const start = performance.now();
-(function swing(t) {
-  if (!touched && !calm) stage.view(Math.sin((t - start) / 2600) * 0.75, 0.1);
-  requestAnimationFrame(swing);
-}(start));
+// Until someone takes hold of it, a relief swings from side to side and a full 3D shape turns all the way round.
+let yaw = -0.4, last = performance.now();
+(function turn(t) {
+  const dt = Math.min(0.05, (t - last) / 1000);
+  last = t;
+  if (!touched && !calm) {
+    if (EXAMPLES[name].round) yaw += dt * 0.6;
+    else {
+      const off = Math.sin(t / 2600) * 0.75 - yaw, near = off - Math.round(off / (2 * Math.PI)) * 2 * Math.PI;   // the short way round
+      yaw += near * Math.min(1, dt * 4);
+    }
+    stage.view(yaw, 0.1);
+  }
+  requestAnimationFrame(turn);
+}(last));
 if (calm) stage.view(-0.4, 0.1);

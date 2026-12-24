@@ -18,7 +18,8 @@
 <header>
   <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7L4 23V9z"/><circle cx="16" cy="16" r="2.6"/><circle cx="16" cy="9" r="1.3"/><circle cx="22" cy="19.5" r="1.3"/><circle cx="10" cy="19.5" r="1.3"/></svg>Atoms 3d Converter</h1>
   <div class="right">
-    <button id="b-new" class="quiet" hidden>New picture</button>
+    <button id="b-tries" class="quiet" hidden>Examples</button>
+    <button id="b-new" class="quiet" hidden>Upload image</button>
     <button id="b-machine" class="quiet">Machine</button>
   </div>
 </header>
@@ -27,7 +28,7 @@
 <section id="drop" aria-label="Add a picture">
   <h2>Turn a picture into a&nbsp;crystal.</h2>
   <p>It becomes laser dots that keep a safe distance from each other at every size.</p>
-  <label class="main" id="l-file" for="file">Choose a picture</label>
+  <label class="main" id="l-file" for="file">Upload image</label>
   <input id="file" type="file" accept="image/*" multiple>
   <input id="side" type="file" accept="image/*" multiple hidden>
   <p class="hint" id="how">or drop it anywhere, or paste it. JPG, PNG or WebP.</p>
@@ -111,6 +112,19 @@
   <pre id="s-sheet"></pre>
   <p class="hint"><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/docs/ENGRAVE.md" target="_blank" rel="noopener">First time? How to test on your laser</a></p>
   <div class="ends"><button id="s-copy" class="quiet">Copy sheet</button><button id="s-save" class="main">Save file</button></div>
+</dialog>
+
+<!-- On the website: the app on this computer is not running yet -->
+<dialog id="d-app" aria-labelledby="t-app">
+  <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+  <h2 id="t-app">Start the app on this computer</h2>
+  <p>The app does the converting, so your picture is not sent to this website.</p>
+  <ol>
+    <li>Start <b>Atoms 3d Converter</b>. If it was already open, close it and start it again.</li>
+    <li>If your browser asks whether this site may reach apps on your device or local network, choose <b>Allow</b>.</li>
+  </ol>
+  <p class="wait">Looking for the app. Your picture goes on by itself…</p>
+  <p class="hint">Don't have it yet? <a href="../#get">Get the app</a></p>
 </dialog>
 
 <!-- Machine settings -->

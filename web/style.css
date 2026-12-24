@@ -1,6 +1,6 @@
 /* Atoms 3d Converter | Developer: Adam S. Barnett | MIT License */
 @font-face { font-family: Saira; src: url(fonts/saira.woff2) format('woff2'); font-weight: 100 900; font-stretch: 50% 125%; }
-:root { color-scheme: dark; --room: #060808; --ink: #e2ebe8; --soft: #93a5a0; --line: #26312f; --field: #0f1514; --laser: #4dff2e; --amber: #ffb43a; --red: #ff6250; }
+:root { color-scheme: dark; --room: #060808; --ink: #e2ebe8; --soft: #93a5a0; --line: #26312f; --field: #0f1514; --laser: #4dff2e; --go: #1d6b33; --go-on: #24803e; --amber: #ffb43a; --red: #ff6250; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -28,8 +28,8 @@ h1 path { fill: none; stroke: #9fc4bc; stroke-width: 1.6; }
 button, .main { border: 1px solid var(--line); background: var(--field); border-radius: 4px; padding: 8px 14px; cursor: pointer; transition: background .15s, border-color .15s; }
 button:hover { border-color: #4a5e59; }
 .quiet { background: transparent; }
-.main { background: var(--laser); border-color: var(--laser); color: #041002; font-weight: 600; font-stretch: 106%; padding: 11px 20px; }
-.main:hover { background: #86ff70; border-color: #86ff70; }
+.main { background: var(--go); border-color: var(--go); color: #f1fbf3; font-weight: 600; font-stretch: 106%; padding: 11px 20px; }
+.main:hover { background: var(--go-on); border-color: var(--go-on); }
 .main:disabled { background: #1b2422; border-color: #1b2422; color: var(--soft); cursor: default; }
 
 #drop { position: fixed; left: clamp(24px, 6vw, 96px); top: 64px; bottom: 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; display: flex; flex-direction: column; align-items: flex-start; width: min(430px, calc(100vw - 48px)); padding: 0 6px; }
@@ -136,6 +136,8 @@ dialog h2 { font-size: 24px; font-weight: 600; margin-bottom: 10px; }
 dialog p { margin-bottom: 16px; }
 .hint { color: var(--soft); font-size: 13.5px; }
 .warn { color: var(--amber); }
+dialog ol { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; }
+.wait { color: var(--soft); animation: wait 1.4s ease-in-out infinite; }
 .x { float: right; border: 0; background: none; font-size: 24px; line-height: 1; padding: 2px 6px; }
 .grid { display: grid; grid-template-columns: 1fr 168px; gap: 10px 14px; align-items: center; margin-bottom: 16px; }
 .grid select, .grid input { width: 100%; }

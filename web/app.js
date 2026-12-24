@@ -6,15 +6,23 @@ import { MACHINE, blocksFor, largest, blockFor, maxSize } from './engine/auto.js
 import { shapeSize, loadShape } from './engine/shape.js';
 import { PROMPTS, USES } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
+import { take } from './handoff.js';
 
-// The app's own server stops when its last tab is gone. One tab at a time holds the line; when it closes, the next takes over.
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) {
+// The app serves this page at its root. On the website it is in /web/, and there the app on the visitor's own computer does the work.
+const SITE = location.pathname.includes('/web/'), APP = SITE ? 'http://127.0.0.1:8353' : '';
+
+// The app stops when its last tab is gone. One tab at a time holds the line; when it closes, the next takes over.
+let held = false;
+function holdOn() {
+  if (held) return;
+  held = true;
   const hold = () => new Promise(() => {
-    const line = new EventSource('/api/tab');
-    addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', 'bye'); line.close(); });
+    const line = new EventSource(APP + '/api/tab');
+    addEventListener('pagehide', () => { navigator.sendBeacon(APP + '/api/bye', 'bye'); line.close(); });
   });
   if (navigator.locks) navigator.locks.request('atoms-tab', hold); else hold();
 }
+if (!SITE) holdOn();
 
 const $ = (id) => document.getElementById(id);
 const START = { size: 50, depth: 0.38, brightness: 0, contrast: 0, sculpt: 0.3, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
@@ -40,8 +48,8 @@ function busy(text, share) {
 async function api(path, body, raw) {
   let r;
   try {
-    r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'X-Atoms': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) });
-  } catch { throw new Error('The app\'s server is not answering. Start it again with ./run.sh.'); }
+    r = await fetch(APP + path, body === undefined ? {} : { method: 'POST', headers: { 'X-Atoms': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) });
+  } catch { throw new Error('The app on this computer is not answering. Start it again.'); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Something went wrong.');
   return r;
 }
@@ -78,7 +86,16 @@ async function lay({ play = false, draft = true } = {}) {
   try {
     const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play }, (d) => {
       if (no !== layNo) return;
-      if (d.draft) { state.plan = d.plan; stage.setTone(tone()); stage.setDots(d.dots, false); laidFor = wish; stage.stretch(1, 1); restretch(); } else if (d.share) safe('wait', `Laying dots… ${Math.round(d.share * 100)} %`);
+      if (d.draft) {
+        state.plan = d.plan;
+        stage.setTone(tone());
+        if (d.plan.block) { stage.setBlock(d.plan.block, !stage.points.visible); labels(d.plan.block); }
+        stage.setDots(d.dots, false);
+        stage.points.visible = true;
+        laidFor = wish;
+        stage.stretch(1, 1);
+        restretch();
+      } else if (d.share) safe('wait', `Laying dots… ${Math.round(d.share * 100)} %`);
     });
     if (r.skipped || no !== layNo) return;
     state.plan = r.plan;
@@ -140,6 +157,11 @@ function paint() {
   list.value = key;
   $('f-depth').hidden = state.kind === 'solid';
   paintViews();
+  const own = Boolean(state.id);                              // an example is a finished shape: nothing to build from
+  $('director').hidden = !own;
+  $('cut').parentElement.hidden = !own;
+  document.querySelector('[name=kind][value=solid]').disabled = !own || !state.status.solid;
+  $('b-tries').hidden = own || !state.shape;
   $('f-rear').hidden = state.kind !== 'solid';
   for (const r of document.querySelectorAll('#panel input[type=range]')) r.style.setProperty('--at', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
   const [x, y] = s.light;
@@ -204,10 +226,10 @@ const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?
 async function open(files) {
   const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
-  if (state.demo) { toast('This web demo shows the examples. Get the app to convert your own pictures.'); return; }
   if (![file, ...sides].every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
   const turn = ++state.turn;
   $('toast').hidden = true;
+  if (!await reach(turn)) return;
   busy('Opening the picture', 0.02);
   try {
     const p = await (await api('/api/picture', file, true)).json();
@@ -228,8 +250,7 @@ async function open(files) {
 function enter(first) {
   document.body.classList.remove('empty');
   document.body.classList.add('ready');
-  for (const k of ['panel', 'director', 'gauge', 'b-new', 'photo']) $(k).hidden = false;
-  if (state.demo) $('director').hidden = true;                // it needs the app's server
+  for (const k of ['panel', 'gauge', 'b-new', 'photo']) $(k).hidden = false;
   $('drop').hidden = true;
   stage.idle = false;
   stage.resize();
@@ -298,7 +319,7 @@ function allRound() {
 const SIDES = { front: 'Front', left: 'Left side', back: 'Back', right: 'Right side', none: 'Not used' };
 function paintViews() {
   const many = state.views?.length > 1;
-  $('views').hidden = state.demo || !state.id || !state.status.views || !(many || state.kind === 'solid');
+  $('views').hidden = !state.id || !state.status.views || !(many || state.kind === 'solid');
   const key = [state.id, state.kind, ...(state.views || [])].join();
   if ($('views').hidden || $('views').dataset.key === key) return;      // painted already: sliders call this often
   $('views').dataset.key = key;
@@ -306,7 +327,8 @@ function paintViews() {
   const row = $('views').querySelector('.row');
   row.replaceChildren(...(many ? state.views : []).map((side, at) => {
     const l = document.createElement('label'), img = new Image(), s = document.createElement('select');
-    img.src = `/api/view/${state.id}/${at}`; img.alt = '';
+    if (SITE) img.crossOrigin = 'anonymous';
+    img.src = `${APP}/api/view/${state.id}/${at}`; img.alt = '';
     s.append(...Object.entries(SIDES).map(([v, t]) => new Option(t, v)));
     s.value = side; s.setAttribute('aria-label', `View ${at + 1} shows the`);
     s.addEventListener('change', async () => {
@@ -335,37 +357,59 @@ $('side').addEventListener('change', async (e) => {
   } catch (err) { toast(err.message); }
 });
 
-// Examples: the app converts the picture for real; the web demo has no picture models and loads the finished shape.
+// Examples are finished shapes, on the website and in the app: nothing is converted.
 async function example(name) {
-  const picture = await (await fetch(`example/${name}.jpg`)).blob();
-  if (!state.demo) { open(new File([picture], `${name}.jpg`, { type: 'image/jpeg' })); return; }
   const turn = ++state.turn;
-  $('photo').firstElementChild.src = URL.createObjectURL(picture);
-  Object.assign(state, { name, kind: 'relief', shape: null, set: { ...START, ...EXAMPLES[name] } });
+  $('photo').firstElementChild.src = `example/${name}.jpg`;
+  Object.assign(state, { id: null, name, kind: 'relief', shape: null, views: [], set: { ...START, ...EXAMPLES[name] } });
+  document.querySelector('[name=kind][value=relief]').checked = true;
   laidFor = null;
   enter(true);
+  busy('Opening the example', 0.5);
   try {
     const buffer = await loadShape(`example/${name}.bin`);
     if (turn !== state.turn) return;
     state.shape = await engine('shape', { buffer }, null, [buffer]);
+    const quick = lay({ draft: true });                       // a thin version at once, the real dots right behind it
+    limits();
+    paint();
+    busy('');
+    await quick;
     stage.points.visible = true;
-    await change({}, { play: true });
   } catch (e) { stage.scan(false); toast(e.message); }
-  busy('');
+  if (turn === state.turn) busy('');
 }
-for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example).catch((e) => toast(e.message)));
-/** No server behind the page (GitHub Pages): everything works on the examples, only new pictures need the app. */
-function demo() {
-  state.demo = true;
-  $('l-file').hidden = true;
-  $('how').innerHTML = 'This is the web demo: turn, light, resize and save the examples. To convert your own pictures, <a href="../#get">get the app</a>.';
-  document.querySelector('.tries span').textContent = 'Pick an example:';
-  document.querySelector('[name=kind][value=solid]').disabled = true;
-  $('cut').parentElement.hidden = true;
-  $('b-new').textContent = 'Other example';
+for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example));
+
+// ------------------------------------------------------------------------------------------------ the app on this computer
+/** Ask the app what it can do. False when it is not running. */
+async function connect() {
+  try {
+    const r = await fetch(APP + '/api/status');
+    if (!r.ok) return false;
+    state.status = await r.json();
+  } catch { return false; }
+  holdOn();
+  if (SITE) store('linked', true);
+  providers();
+  paint();
+  document.querySelector('[name=kind][value=solid]').parentElement.title = state.status.solid ? '' : 'Not installed. Run ./setup.sh --full3d in the app\'s folder.';
+  return true;
+}
+/** Before a picture is converted: on the website, wait until the app on this computer runs. False: the visitor gave up. */
+async function reach(turn) {
+  if (!SITE || await connect()) return true;
+  const d = $('d-app');
+  if (!d.open) d.showModal();
+  while (d.open && turn === state.turn) {
+    await new Promise((r) => setTimeout(r, 1500));
+    if (d.open && turn === state.turn && await connect()) { d.close(); return turn === state.turn; }
+  }
+  return false;
 }
 $('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; });
-$('b-new').addEventListener('click', () => { if (state.demo) location.reload(); else $('file').click(); });
+$('b-new').addEventListener('click', () => $('file').click());
+$('b-tries').addEventListener('click', () => location.reload());
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 // The ready prompts
@@ -539,8 +583,8 @@ stage.setBlock([60, 80, 50], true);
 stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
 stage.setDots(atom(), true);
 stage.idle = true;
-api('/api/status').then((r) => r.json()).then((s) => {
-  state.status = s;
-  providers();
-  if (!s.solid) { const r = document.querySelector('[name=kind][value=solid]'); r.disabled = true; r.parentElement.title = 'Not installed. Run ./setup.sh --full3d in the app\'s folder.'; }
-}).catch(() => { providers(); demo(); });
+providers();
+if (SITE) $('how').textContent = 'or drop it anywhere, or paste it. The app on your computer converts it: the picture is not sent to this website.';
+if (!SITE) connect().then((ok) => { if (!ok) toast('The app on this computer is not answering. Start it again.'); });
+else if (stored('linked', false)) connect();                     // asked for before: the browser will not ask again
+take().then((files) => { if (files.length) open(files); });   // chosen on the home page

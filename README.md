@@ -6,7 +6,7 @@
 |:---:|:---:|
 | <img src="web/example/portrait.jpg" width="300" alt="Portrait of a woman with dark wavy hair"> | <a href="https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/"><img src="home/portrait-turning.webp" width="360" alt="The same portrait as laser dots in a turning crystal"></a> |
 
-**[Turn it yourself in the live demo](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/)** · [Test it on your laser](docs/ENGRAVE.md) · [Licences](THIRD-PARTY.md)
+**[Open the website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/)** · [Test it on your laser](docs/ENGRAVE.md) · [Licences](THIRD-PARTY.md)
 
 Each laser pulse makes one tiny crack in the glass. If you shrink a finished set of dots they move closer together, the cracks
 join, and the crystal breaks. This app never shrinks dots: **for every size it lays them again in millimetres**, then measures
@@ -59,11 +59,11 @@ Realistic product photo of [a vintage toy car], one complete solid object, seen 
 **For every picture:** one clear subject with nothing cut off, a plain background, soft light, and 1500 pixels or more on the long
 side. Black areas stay almost empty. Avoid hair-thin parts, small text and crowds.
 
-One picture never shows the back, so the app has to invent it:
+One picture never shows the back, so the app works it out. When you have a side and a back view, use them.
 
-| A photo of an object | Full 3D from that one photo |
+| One picture | Full 3D from that one picture |
 |:---:|:---:|
-| <img src="home/cup.jpg" width="330" alt="Red coffee cup on a saucer"> | <img src="home/cup-turning.webp" width="330" alt="The cup as laser dots in a turning crystal. It gained a foot under its saucer"> |
+| <img src="home/pics/knight.jpg" width="250" alt="A knight in armour, seen from the front"> | <img src="home/knight-turning.webp" width="280" alt="The knight as laser dots in a turning crystal"> |
 
 ## Run it on your computer
 This is the full app: it converts your own pictures. For Linux, with [uv](https://docs.astral.sh/uv/getting-started/installation/).
@@ -77,12 +77,17 @@ cd Atoms_3D_Converter
 - Full 3D needs about 24 GB more and an NVIDIA card with 24 GB: `./setup.sh --full3d`
 - **It stops by itself a few seconds after you close its last browser tab**, and deletes its copies of your pictures. Reloading
   the page is fine. To keep it running: `./run.sh --stay`
-- Other options: `--port 9000`, `--no-browser`
-- Only your own computer can reach it.
+- Other options: `--port 9000` (the website looks for the app on 8353 only), `--no-browser`
+- Only your own computer can reach it, from the app's own page or from [its website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/).
 
 ## The website version
-The same page also works as a plain website with no server behind it, for example on GitHub Pages. The picture models are too large
-for a web page, so it shows the examples only: turn, light and resize them, save their files, and save the test crystal.
+The same page also works as a plain website, for example on GitHub Pages. Anyone can turn, light and resize the examples there, and
+save their files and the test crystal.
+
+**Upload image** on the website works together with the app **on your own computer**: the picture models are too large for a web page.
+Start the app, then choose a picture on the website. It finds the app by itself, for photo relief and full 3D. The picture goes to
+your own computer only, not to the website. Your browser may ask whether the site may reach apps on your device: allow it. Use
+Chrome, Edge or Firefox; if a browser refuses, use the app's own page, http://127.0.0.1:8353.
 
 **On GitHub Pages:** in your copy of this repository open **Settings**, **Pages**. Under **Build and deployment** choose **Deploy from a
 branch**, then `main` and `/ (root)`, and **Save**. After a minute or two it is at `https://YOUR-NAME.github.io/YOUR-REPOSITORY/`.
@@ -92,10 +97,13 @@ branch**, then `main` and `/ (root)`, and **Save**. After a minute or two it is 
 cd Atoms_3D_Converter
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
-Open http://127.0.0.1:8000 for the home page or http://127.0.0.1:8000/web/ for the demo. Press Ctrl+C to stop. Opening `index.html`
+Open http://127.0.0.1:8000 for the home page or http://127.0.0.1:8000/web/ for the converter. Press Ctrl+C to stop. Opening `index.html`
 with a double-click does not work: browsers block a page's scripts when it is opened as a file.
 
 **On any other web host:** upload `index.html`, `home/` and `web/`. There is nothing to build.
+
+The app answers this project's own website only. To use it with your copy, name that copy when you start the app:
+`./run.sh --site https://YOUR-NAME.github.io`
 
 ## Engrave it
 Engrave the **test crystal** first (**Machine**, then **Save test crystal**), find your laser's safe gap, then save your picture.

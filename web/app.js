@@ -1,0 +1,477 @@
+// Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
+// The page: one state object, the controls that change it, and the three things that answer: the engine (dots), the stage
+// (picture) and the server (shapes, director).
+import { Stage } from './stage.js';
+import { MACHINE, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
+import { shapeSize, loadShape } from './engine/shape.js';
+import { PROMPTS } from './prompts.js';
+import { EXAMPLES } from './example/examples.js';
+
+const $ = (id) => document.getElementById(id);
+const START = { size: 50, depth: 0.38, brightness: 0, contrast: 0, sculpt: 0.3, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
+const state = {
+  id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, count: 0, check: null,
+  set: { ...START }, machine: { ...MACHINE, ...stored('machine', {}) }, provider: stored('provider', null), local: stored('local', null),
+  status: { local: [], solid: false }, history: [], turn: 0, busy: 0,
+};
+const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
+document.body.classList.add('empty');
+
+// ------------------------------------------------------------------------------------------------ small helpers
+function stored(key, other) { try { return JSON.parse(localStorage.getItem('atoms.' + key)) ?? other; } catch { return other; } }
+function store(key, v) { try { localStorage.setItem('atoms.' + key, JSON.stringify(v)); } catch { /* private window: settings last until it closes */ } }
+const mm = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+const blockName = (b) => b.map(mm).join(' × ') + ' mm';
+let toastTimer;
+function toast(text, good = false) { $('toast').textContent = text; $('toast').classList.toggle('good', good); $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 9000); }
+function busy(text, share) {
+  $('busy').hidden = !text;
+  if (text) { $('busy').firstElementChild.textContent = text; $('busy').querySelector('b').style.width = `${Math.round((share || 0) * 100)}%`; }
+}
+async function api(path, body, raw) {
+  let r;
+  try {
+    r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'X-Atoms': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw ? body : JSON.stringify(body) });
+  } catch { throw new Error('The app\'s server is not answering. Start it again with ./run.sh.'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Something went wrong.');
+  return r;
+}
+
+// ------------------------------------------------------------------------------------------------ the engine
+const worker = new Worker('engine/worker.js', { type: 'module' });
+const waiting = new Map();
+let calls = 0;
+worker.onmessage = ({ data }) => {
+  const w = waiting.get(data.id);
+  if (!w) return;
+  if (!data.done) { w.tell?.(data); return; }
+  waiting.delete(data.id);
+  if (data.error) w.no(new Error(data.error)); else w.yes(data);
+};
+worker.onerror = () => toast('The dot engine could not start. Reload the page.');
+function engine(job, data = {}, tell, move = []) {
+  const id = ++calls;
+  return new Promise((yes, no) => { waiting.set(id, { yes, no, tell }); worker.postMessage({ id, job, ...data }, move); });
+}
+
+const depthMm = () => state.set.size * state.set.depth;
+const tone = () => ({ brightness: state.set.brightness, contrast: state.set.contrast, sculpt: state.set.sculpt, light: state.set.light, level: state.plan?.level ?? 1, front: state.plan?.front, limb: state.kind === 'solid' ? 0.45 : 0, rear: state.kind === 'solid' && $('rear').checked ? 0.9 : 0 });
+let laidFor = null, layNo = 0, layDone = false;        // the wish the dots on the stage answer; is it the final set?
+
+/** Lay the real dots for the present size. Resolves when they are on the stage and checked. */
+async function lay({ play = false, draft = true } = {}) {
+  if (!state.shape) return;
+  const no = ++layNo, s = state.set;
+  layDone = false;
+  safe('wait', 'Laying dots…');
+  $('b-save').disabled = true;
+  const wish = { size: s.size, depth: depthMm(), detail: s.detail, block: s.block };
+  try {
+    const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play }, (d) => {
+      if (no !== layNo) return;
+      if (d.draft) { state.plan = d.plan; stage.setTone(tone()); stage.setDots(d.dots, false); laidFor = wish; stage.stretch(1, 1); restretch(); } else if (d.share) safe('wait', `Laying dots… ${Math.round(d.share * 100)} %`);
+    });
+    if (r.skipped || no !== layNo) return;
+    state.plan = r.plan;
+    stage.setTone(tone());
+    if (!r.plan.block) { safe('bad', 'This size does not fit the largest crystal.'); return; }
+    laidFor = wish;
+    stage.setBlock(r.plan.block);
+    stage.setDots(r.dots, play);
+    restretch();
+    state.count = r.dots.count;
+    state.check = r.check;
+    labels(r.plan.block);
+    readings();
+    layDone = true;
+    await count();
+  } catch (e) { if (no === layNo) { safe('bad', 'The dots could not be laid.'); toast(e.message); } }
+}
+/** If a slider moved on while dots were being laid, show the old ones stretched to the new size. */
+function restretch() {
+  if (laidFor) stage.stretch(state.set.size / laidFor.size, state.shape.kind === 'solid' ? state.set.size / laidFor.size : depthMm() / laidFor.depth);
+}
+async function count() {
+  const r = await engine('count', { tone: tone() });
+  state.shown = r.shown;
+  $('g-count').textContent = r.shown.toLocaleString('en');
+}
+let countTimer;
+function relight() { stage.setTone(tone()); clearTimeout(countTimer); countTimer = setTimeout(count, 160); }
+
+function safe(kind, text) { $('safe').className = 'safe ' + kind; $('safe').lastElementChild.textContent = text; }
+function readings() {
+  const c = state.check, m = state.machine, p = state.plan;
+  const good = c.count > 0 && c.tooClose === 0 && !c.broken && c.clipped < 0.001 && c.wall >= m.wall - 1e-3;
+  $('g-gap').innerHTML = `${p.gapXY.toFixed(3)} mm <small>limit ${m.limitXY}</small>`;
+  $('g-wall').innerHTML = `${c.wall.toFixed(1)} mm <small>limit ${m.wall}</small>`;
+  const small = state.set.size < 25;
+  safe(good ? 'ok' : 'bad', !good ? 'Not safe. Use a smaller size.' : 'Dots keep the safe gap.' + (small ? ' Fine features will be lost this small.' : p.faint ? (state.set.detail === 'fine' ? ' This size will look faint.' : ' This size will look faint; set Detail to Fine.') : p.widened ? ' Gaps widened for this size.' : ''));
+  $('b-save').disabled = !good;
+}
+function labels(b) { $('l-width').textContent = `${mm(b[0])} mm`; $('l-height').textContent = `${mm(b[1])} mm`; $('l-depth').textContent = `${mm(b[2])} mm`; }
+
+// ------------------------------------------------------------------------------------------------ the controls
+function limits() {
+  state.max = maxSize(state.shape, state.set.depth, state.set.block, state.machine);
+  $('size').max = state.max;
+  $('size').min = Math.min(15, state.max);
+  state.set.size = Math.min(state.max, Math.max(15, Math.round(state.set.size)));
+}
+function paint() {
+  const s = state.set, pct = (v) => (Math.round(v * 100) > 0 ? '+' : '') + Math.round(v * 100);
+  $('size').value = s.size; $('o-size').textContent = mm(s.size);
+  $('depth').value = s.depth; $('o-depth').textContent = `${mm(depthMm())} mm`;
+  $('brightness').value = s.brightness; $('o-brightness').textContent = pct(s.brightness);
+  $('contrast').value = s.contrast; $('o-contrast').textContent = pct(s.contrast);
+  $('sculpt').value = s.sculpt; $('o-sculpt').textContent = `${Math.round(s.sculpt * 100)} %`;
+  $('detail').value = s.detail;
+  const key = Array.isArray(s.block) ? s.block.join('x') : 'auto', list = $('block');
+  if (![...list.options].some((o) => o.value === key)) list.add(new Option(blockName(s.block), key));
+  list.value = key;
+  $('f-depth').hidden = state.kind === 'solid';
+  $('f-rear').hidden = state.kind !== 'solid';
+  for (const r of document.querySelectorAll('#panel input[type=range]')) r.style.setProperty('--at', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
+  const [x, y] = s.light;
+  $('pad').style.setProperty('--x', `${50 + x * 42}%`);
+  $('pad').style.setProperty('--y', `${50 - y * 42}%`);
+  $('pad').setAttribute('aria-valuetext', `${x < -0.15 ? 'left' : x > 0.15 ? 'right' : 'middle'}, ${y > 0.15 ? 'above' : y < -0.15 ? 'below' : 'level'}`);
+}
+/** Every change goes through here, whoever makes it. `live`: a slider is still moving. */
+function change(patch, { live = false, play = false } = {}) {
+  const before = JSON.stringify([state.set.size, state.set.depth, state.set.detail, state.set.block]);
+  Object.assign(state.set, patch);
+  if (state.shape) limits();
+  paint();
+  relight();
+  if (!state.shape) return Promise.resolve();
+  const moved = before !== JSON.stringify([state.set.size, state.set.depth, state.set.detail, state.set.block]);
+  if (live) {
+    if (moved) {
+      restretch();
+      const b = blockFor(shapeSize(state.shape, { size: state.set.size, depth: depthMm() }), state.set.block, state.machine);
+      if (b) { stage.setBlock(b); labels(b); }
+      safe('wait', 'Release to lay the dots for this size.');
+      $('b-save').disabled = true;
+    }
+    return Promise.resolve();
+  }
+  const s = state.set, same = laidFor && laidFor.size === s.size && laidFor.depth === depthMm() && laidFor.detail === s.detail && JSON.stringify(laidFor.block) === JSON.stringify(s.block);
+  return same && !play && layDone ? Promise.resolve() : lay({ play });
+}
+for (const id of ['size', 'depth', 'brightness', 'contrast', 'sculpt']) {
+  $(id).addEventListener('input', (e) => change({ [id]: +e.target.value }, { live: true }));
+  if (id === 'size' || id === 'depth') $(id).addEventListener('change', () => lay());
+}
+$('detail').addEventListener('change', (e) => change({ detail: e.target.value }));
+$('block').addEventListener('change', (e) => change({ block: e.target.value === 'auto' ? 'auto' : e.target.value.split('x').map(Number) }));
+function fillBlocks() {
+  $('block').replaceChildren(new Option('Automatic', 'auto'), ...blocksFor(state.machine).map((b) => new Option(blockName(b), b.join('x'))));
+}
+const pad = $('pad');
+const aim = (e) => {
+  const r = pad.getBoundingClientRect();
+  let x = ((e.clientX - r.left) / r.width - 0.5) * 2, y = (0.5 - (e.clientY - r.top) / r.height) * 2;
+  const l = Math.hypot(x, y);
+  if (l > 0.95) { x *= 0.95 / l; y *= 0.95 / l; }
+  change({ light: [x, y] }, { live: true });
+};
+pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); aim(e); });
+pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) aim(e); });
+pad.addEventListener('keydown', (e) => {
+  const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+  if (!d) return;
+  e.preventDefault();
+  change({ light: state.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
+});
+for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; build(); });
+$('rear').addEventListener('change', () => change({}));
+$('cut').addEventListener('change', () => { state.cut = $('cut').checked; build(); });
+
+// ------------------------------------------------------------------------------------------------ picture -> shape
+async function open(file) {
+  if (!file) return;
+  if (state.demo) { toast('This web demo shows the examples. Get the app to convert your own pictures.'); return; }
+  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(file.name || '')) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
+  const turn = ++state.turn;
+  $('toast').hidden = true;
+  busy('Opening the picture', 0.02);
+  try {
+    const p = await (await api('/api/picture', file, true)).json();
+    if (turn !== state.turn) return;
+    const img = $('photo').firstElementChild;
+    URL.revokeObjectURL(img.src);
+    img.src = URL.createObjectURL(file);
+    Object.assign(state, { id: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), kind: 'relief', cut: true, shape: null, history: [], set: { ...START, light: [...START.light] } });
+    document.querySelector('[name=kind][value=relief]').checked = true;
+    $('cut').checked = true;
+    $('talk').replaceChildren();
+    laidFor = null;
+    await build(true);
+  } catch (e) { if (turn === state.turn) { busy(''); toast(e.message); } }
+}
+/** From the start page to the crystal. */
+function enter(first) {
+  document.body.classList.remove('empty');
+  document.body.classList.add('ready');
+  for (const k of ['panel', 'director', 'gauge', 'b-new', 'photo']) $(k).hidden = false;
+  if (state.demo) $('director').hidden = true;                // it needs the app's server
+  $('drop').hidden = true;
+  stage.idle = false;
+  stage.resize();
+  stage.view(-0.26, 0.09);
+  if (first) { stage.points.visible = false; for (const k of ['g-gap', 'g-wall', 'g-count']) $(k).textContent = '–'; paint(); }
+  stage.scan(true);
+  busy('Building the shape', 0.02);
+  safe('wait', 'Building the shape…');
+  $('b-save').disabled = true;
+}
+async function build(first = false) {
+  if (!state.id) return;
+  const turn = ++state.turn, id = state.id;
+  enter(first);
+  // the model looks at the picture while the shape is being made
+  const asked = first && state.provider !== 'builtin' ? direct('start', {}, turn) : null;
+  try {
+    const { job } = await (await api('/api/shape', { id, kind: state.kind, cut: state.cut })).json();
+    let j;
+    do {
+      await new Promise((r) => setTimeout(r, 350));
+      if (turn !== state.turn) return;
+      j = await (await api('/api/job/' + job)).json();
+      if (j.state === 'running') busy(j.step, j.share);
+    } while (j.state === 'running');
+    if (j.state === 'failed') throw new Error(j.error);
+    busy('Laying the dots', 1);
+    const buffer = await (await api(j.shape)).arrayBuffer();
+    if (turn !== state.turn) return;
+    state.shape = await engine('shape', { buffer }, null, [buffer]);
+    laidFor = null;
+    let wish = {};
+    if (first) wish = translate((await direct('start', { quiet: true, provider: 'builtin' }, turn))?.settings || {});
+    if (turn !== state.turn) return;
+    stage.points.visible = true;
+    await change(wish, { play: true });
+    busy('');
+    if (asked) await review(await asked, turn);
+    else if (first) say('you', 'Settings chosen from the light in your picture.');
+  } catch (e) {
+    if (turn !== state.turn) return;
+    busy('');
+    stage.scan(false);
+    if (state.shape) {                                        // keep what was there
+      state.kind = state.shape.kind;
+      document.querySelector(`[name=kind][value=${state.kind}]`).checked = true;
+      paint();
+      lay({ draft: false });
+    } else safe('bad', 'No shape yet.');
+    toast(e.message);
+  }
+}
+
+// Examples: the app converts the picture for real; the web demo has no picture models and loads the finished shape.
+async function example(name) {
+  const picture = await (await fetch(`example/${name}.jpg`)).blob();
+  if (!state.demo) { open(new File([picture], `${name}.jpg`, { type: 'image/jpeg' })); return; }
+  const turn = ++state.turn;
+  $('photo').firstElementChild.src = URL.createObjectURL(picture);
+  Object.assign(state, { name, kind: 'relief', shape: null, set: { ...START, ...EXAMPLES[name] } });
+  laidFor = null;
+  enter(true);
+  try {
+    const buffer = await loadShape(`example/${name}.bin`);
+    if (turn !== state.turn) return;
+    state.shape = await engine('shape', { buffer }, null, [buffer]);
+    stage.points.visible = true;
+    await change({}, { play: true });
+  } catch (e) { stage.scan(false); toast(e.message); }
+  busy('');
+}
+for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example).catch((e) => toast(e.message)));
+/** No server behind the page (GitHub Pages): everything works on the examples, only new pictures need the app. */
+function demo() {
+  state.demo = true;
+  $('l-file').hidden = true;
+  $('how').innerHTML = 'This is the web demo: turn, light, resize and save the examples. To convert your own pictures, <a href="../#get">get the app</a>.';
+  document.querySelector('.tries span').textContent = 'Pick an example:';
+  document.querySelector('[name=kind][value=solid]').disabled = true;
+  $('cut').parentElement.hidden = true;
+  $('b-new').textContent = 'Other example';
+}
+$('file').addEventListener('change', (e) => { open(e.target.files[0]); e.target.value = ''; });
+$('b-new').addEventListener('click', () => { if (state.demo) location.reload(); else $('file').click(); });
+addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
+// The ready prompts
+for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('click', async () => {
+  const box = $('prompt');
+  box.hidden = false;
+  box.value = PROMPTS[b.dataset.prompt];
+  box.select();
+  try { await navigator.clipboard.writeText(box.value); toast('Copied. Change the words in [brackets] to your subject.', true); } catch { toast('Press Ctrl+C to copy the prompt.', true); }
+});
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); open(e.dataTransfer.files[0]); });
+addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); open(f); } });
+
+// ------------------------------------------------------------------------------------------------ the director
+/** The director's names -> the page's. */
+function translate(s) {
+  const out = {};
+  for (const k of ['size', 'depth', 'brightness', 'contrast', 'sculpt', 'detail', 'block']) if (s[k] !== undefined) out[k] = s[k];
+  if (s.light_x !== undefined || s.light_y !== undefined) out.light = [s.light_x ?? state.set.light[0], s.light_y ?? state.set.light[1]];
+  return out;
+}
+async function direct(moment, { message, shot, quiet, provider } = {}, turn = state.turn) {
+  const s = state.set, wait = quiet ? null : say('wait', moment === 'review' ? 'Checking the crystal…' : 'Looking…');
+  try {
+    const r = await (await api('/api/director', { id: state.id, moment, shot, provider: provider || state.provider, local: state.local, context: {
+      message, history: state.history, max_size: state.max, facts: state.shape?.facts,
+      settings: { size: s.size, depth: s.depth, brightness: s.brightness, contrast: s.contrast, sculpt: s.sculpt, light_x: s.light[0], light_y: s.light[1], detail: s.detail, block: Array.isArray(s.block) ? s.block.join('x') : s.block, kind: state.kind } } })).json();
+    return turn === state.turn ? r : null;
+  } catch (e) { if (!quiet && turn === state.turn) say('note', e.message); return null; } finally { wait?.remove(); }
+}
+/** Apply an answer: say it, change the settings, offer to undo. */
+async function follow(r) {
+  if (!r) return;
+  if (r.note) say('note', r.note + ' The built-in rules answered instead.');
+  const wish = translate(r.settings), before = JSON.parse(JSON.stringify(state.set)), kind = r.settings.kind;
+  const line = r.reply && say('you', r.reply);
+  await change(wish);
+  for (const b of document.querySelectorAll('#talk button')) b.remove();   // only the last change can be undone
+  if (line && Object.keys(wish).length) link(line, 'Undo', (b) => { b.remove(); change(before); });
+  if (line && kind && kind !== state.kind && (kind === 'relief' || state.status.solid)) {
+    link(line, kind === 'solid' ? 'Try full 3D' : 'Use photo relief', (b) => { b.remove(); document.querySelector(`[name=kind][value=${kind}]`).click(); });
+  }
+}
+async function review(start, turn) {
+  await follow(start);
+  if (!start || start.provider === 'builtin' || turn !== state.turn || !state.check) return;
+  await follow(await direct('review', { shot: stage.snapshot() }, turn));
+}
+function say(who, text) {
+  const p = document.createElement('p');
+  p.className = who;
+  p.textContent = text;
+  $('talk').append(p);
+  $('talk').scrollTop = 1e6;
+  if (who === 'user' || who === 'you') state.history.push({ who: who === 'user' ? 'user' : 'director', text });
+  return p;
+}
+function link(p, text, act) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.addEventListener('click', () => act(b));
+  p.append(b);
+}
+$('ask').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('say').value.trim();
+  if (!text || !state.shape) return;
+  $('say').value = '';
+  say('user', text);
+  await follow(await direct('chat', { message: text, shot: state.check ? stage.snapshot() : undefined }));
+});
+function providers() {
+  const list = $('provider');
+  list.replaceChildren(new Option('Built-in rules', 'builtin'));
+  for (const l of state.status.local) for (const m of l.models) list.add(new Option(`${m} (${l.name})`, `local|${l.url}|${m}`));
+  let want = state.provider === 'local' && state.local ? `local|${state.local.url}|${state.local.model}` : 'builtin';
+  if (![...list.options].some((o) => o.value === want)) want = 'builtin';
+  list.value = want;
+  choose(want);
+}
+function choose(v) {
+  const [kind, url, model] = v.split('|');
+  state.provider = kind;
+  if (kind === 'local') state.local = { url, model };
+}
+$('provider').addEventListener('change', (e) => { choose(e.target.value); store('provider', state.provider); store('local', state.local); });
+
+// ------------------------------------------------------------------------------------------------ files
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+let ready = null;
+async function prepare() {
+  const format = $('format').value;
+  ready = null;
+  $('s-save').disabled = true;
+  $('s-check').textContent = 'Checking every dot…';
+  $('s-check').className = '';
+  try {
+    const r = await engine('file', { tone: tone(), format });
+    if (format !== $('format').value) return;
+    const m = state.machine, p = state.plan, c = r.check;
+    if (!r.safe) { $('s-check').textContent = c.count ? `Not saved: ${c.tooClose.toLocaleString('en')} pairs of dots are too close, or dots are too near the glass. Use a smaller size.` : 'No dots are lit. Raise the brightness.'; $('s-check').className = 'warn'; return; }
+    const span = r.span.max.map((v, i) => (v - r.span.min[i]).toFixed(2)).join(' × ');
+    $('s-check').textContent = `Checked: all ${c.count.toLocaleString('en')} dots keep the gaps set for your machine.`;
+    $('s-sheet').textContent = `Crystal: ${blockName(r.block)} as it sits in the machine (width × depth × height).\nPlace it: ${m.beam === 'z' ? 'on its back, so the front of the picture looks up at the laser.' : 'standing upright, front towards you.'}\nZero point: ${m.origin === 'centre' ? 'middle of the crystal' : 'corner of the crystal'}. Units: mm.\nGaps: ${p.gapXY.toFixed(3)} mm across, ${p.gapZ.toFixed(3)} mm along the beam, ${p.layers} layers.\nLaser dots: ${c.count.toLocaleString('en')}, all inside ${span} mm. If the laser software shows other measures, stop.\nDo not scale or turn this file there. For another size, change Size here and save again.\nThese are true positions inside the glass: correct for the glass index (K9: about 1.5) once, in the laser software only.\nClean the glass. Try low pulse energy on a spare piece first.`;
+    ready = { blob: r.blob, name: `${state.name}-${mm(state.set.size)}mm.${format}` };
+    $('s-save').disabled = false;
+  } catch (e) { $('s-check').textContent = e.message; $('s-check').className = 'warn'; }
+}
+$('b-save').addEventListener('click', () => { $('s-sheet').textContent = ''; $('d-save').showModal(); prepare(); });
+$('format').addEventListener('change', prepare);
+$('s-save').addEventListener('click', () => { if (ready) download(ready.blob, ready.name); });
+$('s-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('s-sheet').textContent); $('s-copy').textContent = 'Copied'; } catch { $('s-copy').textContent = 'Could not copy'; }
+  setTimeout(() => { $('s-copy').textContent = 'Copy sheet'; }, 1800);
+});
+
+// ------------------------------------------------------------------------------------------------ the machine
+function showMachine() {
+  const m = state.machine;
+  $('m-xy').value = m.limitXY; $('m-z').value = m.limitZ; $('m-wall').value = m.wall; $('m-beam').value = m.beam; $('m-origin').value = m.origin; $('m-area').value = m.area.join(' x ');
+}
+function readMachine() {
+  const num = (id, a, b, or) => { const v = parseFloat($(id).value); return v >= a && v <= b ? v : or; };
+  const area = $('m-area').value.split(/[x×,\s]+/i).map(Number).filter((v) => v >= 50 && v <= 300);
+  return { ...state.machine, limitXY: num('m-xy', 0.03, 0.5, MACHINE.limitXY), limitZ: num('m-z', 0.05, 1, MACHINE.limitZ), wall: num('m-wall', 1, 20, MACHINE.wall),
+    beam: $('m-beam').value, origin: $('m-origin').value, area: area.length === 3 ? area : state.machine.area };
+}
+$('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
+$('m-reset').addEventListener('click', () => { state.machine = { ...MACHINE }; showMachine(); });
+$('m-ok').addEventListener('click', () => $('d-machine').close());
+$('m-test').addEventListener('click', async () => { state.machine = readMachine(); const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
+$('d-machine').addEventListener('close', () => {
+  const before = JSON.stringify(stored('machine', MACHINE));
+  state.machine = readMachine();
+  store('machine', state.machine);
+  fillBlocks();
+  if (Array.isArray(state.set.block) && state.set.block.some((v, i) => v > largest(state.machine)[i])) state.set.block = 'auto';
+  if (state.shape && before !== JSON.stringify(state.machine)) { limits(); paint(); lay(); }
+});
+
+// ------------------------------------------------------------------------------------------------ start
+/** Before the first picture: an atom made of dots in the glass. */
+function atom() {
+  const xyz = [], normal = [], lum = [], rank = [], put = (x, y, z, l) => { xyz.push(x, y, z); normal.push(0, 0, 127); lum.push(l); rank.push(Math.random() * 0.6); };
+  for (let i = 0; i < 9000; i++) {                            // nucleus
+    const u = Math.random() * 2 - 1, a = Math.random() * 6.283, r = 5.2 * Math.cbrt(0.55 + 0.45 * Math.random()), s = Math.sqrt(1 - u * u);
+    put(r * s * Math.cos(a), r * u, r * s * Math.sin(a), 255);
+  }
+  for (let k = 0; k < 3; k++) {
+    const t = (k * Math.PI) / 3 + 0.26, c = Math.cos(t), s = Math.sin(t), ring = (a, w, l) => {
+      const x = 20 * Math.cos(a) + (Math.random() - 0.5) * w, y = 7.5 * Math.sin(a) + (Math.random() - 0.5) * w, z = 15 * Math.sin(a) + (Math.random() - 0.5) * w;
+      put(x * c - y * s, (x * s + y * c) * 1.32, z, l);
+    };
+    for (let i = 0; i < 15000; i++) ring(Math.random() * 6.283, 0.8, 190);
+    for (let i = 0; i < 2600; i++) { const a = k * 2.1 + 0.6; ring(a, 3.4 * Math.cbrt(Math.random()), 255); }
+  }
+  return { count: rank.length, xyz: Float32Array.from(xyz), normal: Int8Array.from(normal), lum: Uint8Array.from(lum), rank: Float32Array.from(rank) };
+}
+fillBlocks();
+paint();
+stage.setBlock([60, 80, 50], true);
+stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
+stage.setDots(atom(), true);
+stage.idle = true;
+api('/api/status').then((r) => r.json()).then((s) => {
+  state.status = s;
+  providers();
+  if (!s.solid) { const r = document.querySelector('[name=kind][value=solid]'); r.disabled = true; r.parentElement.title = 'Not installed. Run ./setup.sh --full3d in the app\'s folder.'; }
+}).catch(() => { providers(); demo(); });

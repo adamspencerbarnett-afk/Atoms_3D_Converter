@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!-- Atoms 3d Converter | Developer: Adam S. Barnett | MIT License -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atoms 3d Converter</title>
+<meta name="description" content="Turn a picture into a checked file of laser dots for engraving inside crystal and glass. Free and open source.">
+<meta name="author" content="Adam S. Barnett">
+<meta property="og:title" content="Atoms 3d Converter">
+<meta property="og:description" content="A picture in, a checked file of laser dots out, for engraving inside crystal.">
+<meta property="og:image" content="https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/home/portrait-crystal.jpg">
+<link rel="icon" href="web/icon.svg">
+<link rel="stylesheet" href="home/home.css">
+</head>
+<body>
+
+<!-- Top bar -->
+<header>
+  <a class="name" href="#top"><img src="web/icon.svg" alt="">Atoms 3d Converter</a>
+  <nav><a href="#prompts">Prompts</a><a href="#laser">On your laser</a><a href="#get">Get the app</a><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter">GitHub</a></nav>
+</header>
+
+<!-- The example picture and its crystal, drawn live by the same engine the app uses -->
+<main id="top">
+<section id="hero">
+  <div id="stage"><canvas id="view" aria-label="The picture as laser dots in a crystal. Drag to turn it."></canvas>
+    <div id="labels" aria-hidden="true"><span id="l-width"></span><span id="l-height"></span><span id="l-depth"></span></div></div>
+  <div class="words">
+    <h1>Turn a picture into a&nbsp;crystal.</h1>
+    <p>A picture goes in. A file of laser dots comes out, ready to engrave inside glass. Change the size and every dot is laid again, so they never sit close enough to crack it.</p>
+    <p class="go"><a class="main" href="web/">Open the live demo</a> <a href="#get">Get the app, free</a></p>
+  </div>
+  <figure id="photo"><img id="pic" src="web/example/portrait.jpg" alt="Example: portrait of a woman with dark wavy hair, looking to one side"><figcaption>The picture</figcaption>
+    <div class="pick" role="group" aria-label="Example"><button data-example="portrait" aria-pressed="true">Portrait</button><button data-example="cat" aria-pressed="false">Cat</button></div></figure>
+  <div id="bench">
+    <label for="size">Size</label><input id="size" type="range" min="25" max="100" value="50"><output id="o-size">50 mm</output>
+    <dl><div><dt>Closest dots</dt><dd id="gap">–</dd></div><div><dt>Laser dots</dt><dd id="count">–</dd></div><div><dt>Check</dt><dd id="check">–</dd></div></dl>
+  </div>
+</section>
+
+<!-- The two kinds of shape -->
+<section id="ways">
+  <h2>Two ways to make the shape</h2>
+  <div class="way">
+    <div class="pair"><img src="web/example/portrait.jpg" alt="The portrait picture" loading="lazy"><img src="home/portrait-turning.webp" alt="The portrait as dots in a turning crystal" loading="lazy"></div>
+    <div><h3>Photo relief</h3><p>The front of the subject, sculpted from the photo in about 12 seconds. It keeps the real face, so it is the one for people, pets, couples and logos.</p></div>
+  </div>
+  <div class="way">
+    <div class="pair wide"><img src="home/cup.jpg" alt="A photo of a red coffee cup on a saucer" loading="lazy"><img src="home/cup-turning.webp" alt="The cup as dots in a turning crystal" loading="lazy"></div>
+    <div><h3>Full 3D</h3><p>The whole object, all the way round, in about 4 minutes on a large graphics card. The sides the photo does not show are a guess: here the cup gained a foot under its saucer.</p></div>
+  </div>
+</section>
+
+<!-- Ready prompts -->
+<section id="prompts">
+  <h2>Prompts for your picture</h2>
+  <p>Any photo works. If you make one with AI, start from these and change the words in [brackets].</p>
+  <div class="prompt"><h3>Person or pet, for Photo relief</h3><blockquote id="p-relief"></blockquote><button data-prompt="relief">Copy prompt</button></div>
+  <div class="prompt"><h3>Object, for Full 3D</h3><blockquote id="p-solid"></blockquote><button data-prompt="solid">Copy prompt</button></div>
+  <h3>What makes a good picture</h3>
+  <ul>
+    <li>One clear subject with nothing cut off, on a plain background. The background becomes empty glass.</li>
+    <li>Any shape. 1500 pixels or more on the long side; over 2400 adds nothing.</li>
+    <li>Soft light from one side. Light areas glow, black areas stay almost empty.</li>
+    <li>No hair-thin parts, small text or crowds.</li>
+  </ul>
+</section>
+
+<!-- From the file to the machine -->
+<section id="laser">
+  <h2>Test it on your laser</h2>
+  <p>You need a laser made for engraving <em>inside</em> glass (a pulsed green or UV one) and optical crystal such as K9.</p>
+  <ol>
+    <li><h3>Engrave the test crystal first</h3><p>In the app or the demo, open <b>Machine</b> and choose <b>Save test crystal</b>. It holds six small patches, from 0.14 mm between dots down to 0.07 mm, on an 80 × 50 × 50 mm block.</p></li>
+    <li><h3>Find your safe gap</h3><p>Look for the tightest patch with no cracks and no yellow haze. Enter the <em>next wider</em> gap under <b>Machine</b>. The app never goes below it.</p></li>
+    <li><h3>Save your picture</h3><p>Set the size, then <b>Engrave file</b> and <b>Save file</b>. PLY suits xTool Studio and most programs; XYZ and DXF are there for others.</p></li>
+    <li><h3>Open it in your laser software</h3><p>Enter the crystal's real size and its refractive index (about 1.5 for K9). Compare the measures with the setup sheet the app shows. <strong>Do not resize or turn the dots there.</strong></p></li>
+    <li><h3>Run it on a spare piece</h3><p>Clean the glass, start with low power, and watch it with the right laser glasses on.</p></li>
+  </ol>
+  <p><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/docs/ENGRAVE.md">The full guide, with xTool steps and what to write down</a></p>
+  <p class="note">The default limits (0.09 mm across, 0.27 mm deep) come from one laboratory study. No crystal has been engraved from these files by the developer yet, so the test crystal matters.</p>
+</section>
+
+<!-- Install -->
+<section id="get">
+  <h2>Get the app</h2>
+  <p>This page cannot convert your own pictures: the models that read them are too large for a web page. The app runs on your computer, and your pictures stay there.</p>
+  <pre>git clone https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter.git
+cd Atoms_3D_Converter
+./setup.sh      # once, about 5 GB
+./run.sh</pre>
+  <p>For Linux, with <a href="https://docs.astral.sh/uv/">uv</a>. An NVIDIA card makes it quick; without one it is slower. Full 3D is optional: <code>./setup.sh --full3d</code>, about 18 GB more and a 24 GB NVIDIA card.</p>
+</section>
+</main>
+
+<footer>
+  <p>Developed by Adam S. Barnett. <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/LICENSE">MIT License</a>: free for anyone, also for commercial use. <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/THIRD-PARTY.md">Models and libraries used</a> keep their own licences. Full 3D is Built with DINOv3.</p>
+  <p>Cat photo by Stefan van der Walt and coffee photo by Rachel Michetti, both CC0.</p>
+</footer>
+<div id="said" role="status" hidden></div>
+<script type="module" src="home/home.js"></script>
+</body>
+</html>

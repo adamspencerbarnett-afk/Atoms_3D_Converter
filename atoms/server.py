@@ -1,0 +1,328 @@
+# Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
+"""The local server: gives the page its files, runs the picture jobs, asks the director. Standard library only.
+
+It answers this computer only (127.0.0.1), and only its own page: the Host must be ours (no DNS tricks), and every POST
+needs our Origin and an X-Atoms header, which another website cannot send without permission it will not get.
+"""
+import argparse
+import base64
+import fcntl
+import io
+import json
+import mimetypes
+import re
+import secrets
+import shutil
+import signal
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import numpy as np
+from PIL import Image
+
+from . import director, pictures, solid
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+WORK = solid.HOME / "work"
+KEEP = 20                                   # pictures kept while the app runs; none are kept after it stops
+MAX_PICTURE, MAX_JSON = 60_000_000, 12_000_000
+ID = re.compile(r"[0-9a-f]{16}")
+CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+jobs: dict[str, dict] = {}
+gpu = threading.Lock()                      # one heavy job at a time
+director_turn = threading.Lock()
+
+
+def pack(head: dict, arrays: dict[str, np.ndarray]) -> bytes:
+    """The binary web/engine/shape.js reads: "ATOM", header length, JSON header (padded), then the arrays."""
+    kinds = {"f4": "f32", "u4": "u32", "u2": "u16", "u1": "u8"}
+    sizes, table = 0, []
+    for name, a in arrays.items():
+        table.append([name, kinds[a.dtype.str[1:]], sizes, int(a.size)])
+        sizes += (a.nbytes + 3) // 4 * 4
+    for _ in range(3):                      # offsets include the header, whose length depends on the offsets
+        text = json.dumps({**head, "arrays": table}).encode()
+        text += b" " * (-len(text) % 4)
+        start = 8 + len(text)
+        at = 0
+        for row, a in zip(table, arrays.values()):
+            row[2] = start + at
+            at += (a.nbytes + 3) // 4 * 4
+    text = json.dumps({**head, "arrays": table}).encode()
+    text += b" " * (start - 8 - len(text))
+    body = b"".join(a.tobytes() + b"\0" * (-a.nbytes % 4) for a in arrays.values())
+    return b"ATOM" + len(text).to_bytes(4, "little") + text + body
+
+
+def new_picture(data: bytes) -> dict:
+    img = pictures.load(data)
+    pid = secrets.token_hex(8)
+    d = WORK / pid
+    d.mkdir(parents=True)
+    img.save(d / "picture.png", compress_level=1)
+    (d / "small.jpg").write_bytes(solid.thumb(img))
+    old = sorted((p for p in WORK.iterdir() if ID.fullmatch(p.name)), key=lambda p: p.stat().st_mtime, reverse=True)
+    for p in old[KEEP:]:
+        shutil.rmtree(p, ignore_errors=True)
+    return {"id": pid, "width": img.width, "height": img.height}
+
+
+def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
+    def tell(step: str, share: float) -> None:
+        job.update(step=step, share=round(share, 3))
+    try:
+        out = WORK / pid / f"{kind}-{'cut' if cut else 'whole'}.bin"
+        if not out.exists():
+            tell("Waiting for the graphics card" if gpu.locked() else "Finding the subject", 0.02)
+            with gpu:
+                if job.get("dropped"):
+                    raise solid.SolidError("Stopped.")
+                solid.fresh()
+                img = Image.open(WORK / pid / "picture.png")
+                img.load()
+                tell("Finding the subject", 0.05)
+                mask = pictures.subject(img, cut or kind == "solid")
+                if kind == "relief":
+                    tell("Reading the depth", 0.45)
+                    r = pictures.relief(img, mask)
+                    tell("Shaping", 0.95)
+                    data = pack({"kind": "relief", "grid": pictures.GRID, "box": r["box"], "facts": pictures.facts(r)},
+                                {"height": (r["height"] * 65535).round().astype("<u2"), "mask": r["mask"].astype("u1"),
+                                 "light": (r["light"] * 255).round().astype("u1")})
+                else:
+                    pictures.release()
+                    s = solid.make(img, mask, tell)
+                    v = s["light"]
+                    facts = {"mean": round(float(v.mean()), 3), "spread": round(float(v.std()), 3), "dark": round(float((v < 0.2).mean()), 3)}
+                    data = pack({"kind": "solid", "extent": s["extent"], "facts": facts},
+                                {"position": s["position"].astype("<f4"), "index": s["index"].astype("<u4"), "light": (v * 255).round().astype("u1"), "thick": (s["thick"] * 65535).round().astype("<u2")})
+            part = out.with_suffix(".part")
+            part.write_bytes(data)
+            part.rename(out)
+        job.update(state="done", share=1, shape=f"/api/shape/{pid}/{out.name}")
+    except (pictures.PictureError, solid.SolidError) as e:
+        job.update(state="failed", error=str(e))
+    except Exception as e:                                          # the page must hear about any failure
+        print(f"shape job failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        job.update(state="failed", error="Something went wrong while building the shape. The terminal has the details.")
+
+
+def start_job(pid: str, kind: str, cut: bool) -> str:
+    for k in [k for k, j in jobs.items() if j["state"] != "running" and time.time() - j["at"] > 3600]:
+        jobs.pop(k, None)
+    for j in jobs.values():                 # one person, one picture: a new wish replaces a long job
+        if j["state"] == "running" and j["kind"] == "solid":
+            j["dropped"] = True
+            solid.drop()
+    jid = secrets.token_hex(8)
+    jobs[jid] = {"state": "running", "kind": kind, "step": "Starting", "share": 0, "at": time.time()}
+    threading.Thread(target=shape_job, args=(jobs[jid], pid, kind, cut), daemon=True).start()
+    return jid
+
+
+def data_url(text: str) -> bytes | None:
+    """A screenshot from the page -> a JPEG we made ourselves (nothing else gets through)."""
+    if not isinstance(text, str) or not text.startswith("data:image/"):
+        return None
+    try:
+        img = Image.open(io.BytesIO(base64.b64decode(text.split(",", 1)[1])), formats=["JPEG"])
+        return solid.thumb(img.convert("RGB"), 900)
+    except Exception:                                               # a broken screenshot is no reason to fail
+        return None
+
+
+class Refused(Exception):
+    def __init__(self, code: int, text: str):
+        super().__init__(text)
+        self.code = code
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version, sys_version, protocol_version = "Atoms3d", "", "HTTP/1.1"
+    timeout = 60
+
+    def log_message(self, *a):                                      # quiet: errors are printed where they happen
+        pass
+
+    def send(self, body, kind="application/json", code=200, keep=False):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        for k, v in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "private, max-age=3600" if keep else "no-store",
+                     "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                     "Cross-Origin-Resource-Policy": "same-origin"}.items():
+            self.send_header(k, v)
+        if code >= 400:                                             # the body may be unread: do not reuse the connection
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        self.wfile.write(data)
+
+    def guard(self, post: bool) -> None:
+        port = self.server.server_address[1]
+        ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if self.headers.get("Host") not in ours:
+            raise Refused(403, "Open the app at its own address.")
+        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} or self.headers.get("X-Atoms") != "1"):
+            raise Refused(403, "Only the app's own page can do this.")
+
+    def body(self, limit: int) -> bytes:
+        try:
+            n = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            raise Refused(411, "The request has no length.") from None
+        if not 0 < n <= limit:
+            raise Refused(413, f"This file is too large. The limit is {limit // 1_000_000} MB.")
+        return self.rfile.read(n)
+
+    def json_body(self) -> dict:
+        try:
+            d = json.loads(self.body(MAX_JSON))
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            raise Refused(400, "The request could not be read.")
+        return d
+
+    def picture_id(self, v) -> str:
+        if not isinstance(v, str) or not ID.fullmatch(v) or not (WORK / v / "picture.png").exists():
+            raise Refused(404, "This picture is no longer here. Add it again.")
+        return v
+
+    def answer(self, post: bool) -> None:
+        try:
+            self.guard(post)
+            path = unquote(urlsplit(self.path).path)
+            (self.post if post else self.get)(path)
+        except Refused as e:
+            self.send({"error": str(e)}, code=e.code)
+        except pictures.PictureError as e:
+            self.send({"error": str(e)}, code=422)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except Exception as e:                                      # the page shows a line instead of hanging
+            print(f"{self.path}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            self.send({"error": "Something went wrong. The terminal has the details."}, code=500)
+
+    def do_GET(self):
+        self.answer(False)
+
+    def do_POST(self):
+        self.answer(True)
+
+    def get(self, path: str) -> None:
+        if path == "/api/status":
+            return self.send({"local": director.find_local(), "solid": solid.ready()})
+        if m := re.fullmatch(r"/api/job/([0-9a-f]{16})", path):
+            job = jobs.get(m[1])
+            if not job:
+                raise Refused(404, "This job is no longer known.")
+            return self.send(job)
+        if m := re.fullmatch(r"/api/shape/([0-9a-f]{16})/((?:relief|solid)-(?:cut|whole)\.bin)", path):
+            f = WORK / m[1] / m[2]
+            if not f.exists():
+                raise Refused(404, "This shape is no longer here.")
+            return self.send(f.read_bytes(), "application/octet-stream")
+        f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
+        if not f.is_relative_to(WEB) or not f.is_file():
+            raise Refused(404, "Not found.")
+        kind = {".js": "text/javascript", ".woff2": "font/woff2"}.get(f.suffix) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        self.send(f.read_bytes(), kind + ("; charset=utf-8" if kind.startswith("text/") else ""), keep="vendor" in f.parts)
+
+    def post(self, path: str) -> None:
+        if path == "/api/picture":
+            return self.send(new_picture(self.body(MAX_PICTURE)))
+        if path == "/api/shape":
+            d = self.json_body()
+            kind = d.get("kind")
+            if kind not in ("relief", "solid"):
+                raise Refused(400, "Unknown kind of shape.")
+            return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)))})
+        if path == "/api/director":
+            d = self.json_body()
+            if d.get("moment") not in ("start", "review", "chat"):
+                raise Refused(400, "Unknown moment.")
+            pid = self.picture_id(d.get("id"))
+            seen = [(WORK / pid / "small.jpg").read_bytes()]
+            if shot := data_url(d.get("shot") or ""):
+                seen.append(shot)
+            context = d.get("context") if isinstance(d.get("context"), dict) else {}
+            local = d.get("local") if isinstance(d.get("local"), dict) else None
+            with director_turn:                                     # one question at a time
+                return self.send(director.ask(str(d.get("provider")), d["moment"], seen, context, local))
+        raise Refused(404, "Not found.")
+
+
+def tidy(lock) -> None:
+    """Forget the pictures, unless another copy of the app (another --port) is still using the folder."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        forget()
+    except BlockingIOError:
+        pass
+    fcntl.flock(lock, fcntl.LOCK_SH)
+
+
+def forget() -> None:
+    """Delete the pictures and shapes this app made (its own work folder, only folders it named itself)."""
+    for p in WORK.iterdir() if WORK.is_dir() else []:
+        if ID.fullmatch(p.name):
+            shutil.rmtree(p, ignore_errors=True)
+    solid.forget()
+
+
+def running(url: str) -> bool:
+    """Is it this app that already holds the port?"""
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            return b"<title>Atoms 3d Converter</title>" in r.read(4000)
+    except (OSError, ValueError):
+        return False
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Atoms 3d Converter: a picture to laser dots for crystal")
+    ap.add_argument("--port", type=int, default=8353)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    except OSError:
+        url = f"http://127.0.0.1:{a.port}"
+        if not running(url):
+            sys.exit(f"Another program uses port {a.port}. Choose another with --port.")
+        print(f"Atoms 3d Converter is already running: {url}", flush=True)      # started twice: show the open one
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
+    server.daemon_threads = True
+    WORK.mkdir(parents=True, exist_ok=True)
+    lock = open(WORK / ".lock", "w")                                 # noqa: SIM115 (held while the app runs)
+    tidy(lock)                                                      # left over from a crash
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    print(f"Atoms 3d Converter: {url}   (close this window or press Ctrl+C to stop it)", flush=True)
+    if not a.no_browser:
+        webbrowser.open(url)
+    def leave(*_):                          # a closed terminal or a shutdown: tidy up like Ctrl+C
+        raise KeyboardInterrupt
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), leave)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        solid.stop()
+        tidy(lock)
+
+
+if __name__ == "__main__":
+    main()

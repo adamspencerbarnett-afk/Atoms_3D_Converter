@@ -1,0 +1,64 @@
+// Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
+// Light. In crystal the only way to be brighter is to have more dots, so light, brightness and contrast become the share
+// of the safe dots that shows at each spot. A dot shows when its rank is below that share: light can only take dots away.
+// The same formula twice, side by side: `density` for counting and files, `GLSL` for the live picture. Keep them equal.
+
+export const FLOOR = 0.045;                                   // dark hair and shadows keep a faint trace of their shape
+
+/**
+ * s: { brightness -1..1, contrast -1..1, sculpt 0..1 (0 = the photo's own light, 1 = the lamp only), light [x, y],
+ *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
+ *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
+ *      steep walls are thinned, for shapes seen from all sides (edge-on, their dots pile up into a bright outline);
+ *      rear 0..1: how much is thinned of what other parts hide from the front, so it does not show through them }
+ */
+export function toneUniforms(s) {
+  let [x, y] = s.light;
+  const r = Math.hypot(x, y);
+  if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
+  return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : 1 + 0.75 * s.contrast, lift: 0.45 * s.brightness, level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
+}
+
+export function density(lum, nx, ny, nz, u, hid = 0) {
+  const d = Math.max(0, (nx * u.lamp[0] + ny * u.lamp[1] + nz * u.lamp[2]) * 0.6 + 0.4);
+  const shade = 0.12 + 0.98 * d * d;
+  let t = lum * (1 - u.sculpt + u.sculpt * shade) + u.sculpt * u.sculpt * (0.8 - lum) * shade * 0.6;
+  t = Math.min(1, Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift));
+  return (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level * (1 - u.limb * (1 - Math.abs(nz))) * (1 - u.rear * hid);
+}
+
+export const GLSL = /* glsl */ `
+  uniform vec3 lamp; uniform float sculpt, gain, lift, level, curve, limb, rear;
+  float density(float lum, vec3 n, float hid) {
+    float d = max(0.0, dot(n, lamp) * 0.6 + 0.4);
+    float shade = 0.12 + 0.98 * d * d;
+    float t = lum * (1.0 - sculpt + sculpt * shade) + sculpt * sculpt * (0.8 - lum) * shade * 0.6;
+    t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
+    return (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
+  }`;
+
+/** Which dots other parts of a full 3D shape hide from the front: 1 where every spot around has something at least `slack` mm nearer. */
+export function hiddenDots({ count, xyz }, cell, slack) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < count * 3; i += 3) { x0 = Math.min(x0, xyz[i]); x1 = Math.max(x1, xyz[i]); y0 = Math.min(y0, xyz[i + 1]); y1 = Math.max(y1, xyz[i + 1]); }
+  const out = new Uint8Array(count);
+  if (!count) return out;
+  const w = Math.floor((x1 - x0) / cell) + 3, h = Math.floor((y1 - y0) / cell) + 3, top = new Float32Array(w * h).fill(-Infinity), near = new Float32Array(w * h).fill(-Infinity);
+  const at = (i) => (Math.floor((xyz[i * 3 + 1] - y0) / cell) + 1) * w + Math.floor((xyz[i * 3] - x0) / cell) + 1;
+  for (let i = 0; i < count; i++) { const k = at(i); if (xyz[i * 3 + 2] > top[k]) top[k] = xyz[i * 3 + 2]; }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {   // the farthest of the nine cells: a steep wall never hides itself
+    let m = Infinity;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) m = Math.min(m, top[(y + b) * w + x + a]);
+    near[y * w + x] = m;
+  }
+  for (let i = 0; i < count; i++) out[i] = near[at(i)] > xyz[i * 3 + 2] + slack ? 1 : 0;
+  return out;
+}
+
+/** The dots that show: indices into the laid set. */
+export function shown(dots, s) {
+  const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden } = dots;
+  let n = 0;
+  for (let i = 0; i < dots.count; i++) if (rank[i] < density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0)) out[n++] = i;
+  return out.slice(0, n);
+}

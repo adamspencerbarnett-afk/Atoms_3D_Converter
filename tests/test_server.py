@@ -1,0 +1,239 @@
+# Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
+"""The server, the picture code and the director's contract, without a graphics card or a language model.
+Run: .venv/bin/python -m pytest -q tests"""
+import http.client
+import io
+import json
+import struct
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from atoms import director, pictures, server, solid
+
+
+@pytest.fixture()
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "WORK", tmp_path)
+    monkeypatch.setattr(solid, "HOME", tmp_path / "home")
+    s = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    port = s.server_address[1]
+
+    def ask(method, path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        base = {"Origin": f"http://127.0.0.1:{port}", "X-Atoms": "1"} if method == "POST" else {}
+        c.request(method, path, body, {k: v for k, v in {**base, **{k.replace("_", "-"): v for k, v in headers.items()}}.items() if v is not None})
+        r = c.getresponse()
+        return r.status, r.read(), r
+    ask.port = port
+    yield ask
+    s.shutdown()
+    s.server_close()
+
+
+def png(w=200, h=160, mode="RGB", colour=(120, 90, 60)):
+    b = io.BytesIO()
+    Image.new(mode, (w, h), colour).save(b, "PNG")
+    return b.getvalue()
+
+
+def test_page_and_engine_are_served_with_a_policy(app):
+    code, body, r = app("GET", "/")
+    assert code == 200 and b"Atoms 3d Converter" in body and "default-src 'self'" in r.getheader("Content-Security-Policy")
+    code, _, r = app("GET", "/engine/dots.js")
+    assert code == 200 and r.getheader("Content-Type").startswith("text/javascript")
+
+
+@pytest.mark.parametrize("path", ["/../atoms/server.py", "/%2e%2e/atoms/server.py", "/..%2f..%2f..%2fetc/passwd", "//etc/passwd", "/nothing"])
+def test_nothing_outside_the_web_folder(app, path):
+    assert app("GET", path)[0] == 404
+
+
+def test_other_websites_are_refused(app):
+    assert app("GET", "/", Host="evil.example")[0] == 403
+    assert app("POST", "/api/picture", png(), Origin="http://evil.example")[0] == 403
+    assert app("POST", "/api/picture", png(), Origin=None)[0] == 403
+    assert app("POST", "/api/picture", png(), X_Atoms=None)[0] == 403
+
+
+def test_pictures_in_and_bad_files_out(app, tmp_path):
+    code, body, _ = app("POST", "/api/picture", png())
+    d = json.loads(body)
+    assert code == 200 and (d["width"], d["height"]) == (200, 160) and (tmp_path / d["id"] / "small.jpg").exists()
+    for bad, word in ((b"not a picture", "not a picture"), (b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 200 200\n", "not a picture"), (png(20, 20), "too small")):
+        code, body, _ = app("POST", "/api/picture", bad)
+        assert code == 422 and word in json.loads(body)["error"]
+    assert app("POST", "/api/picture", None, Content_Length=str(server.MAX_PICTURE + 1))[0] == 413
+    assert app("POST", "/api/shape", json.dumps({"id": "../../etc", "kind": "relief"}))[0] == 404
+    assert app("POST", "/api/shape", json.dumps({"id": d["id"], "kind": "other"}))[0] == 400
+    assert app("POST", "/api/shape", b"[1]")[0] == 400
+    server.forget()
+    assert not list(tmp_path.iterdir())
+
+
+def test_packed_shape_can_be_read_back():
+    data = server.pack({"kind": "x"}, {"a": np.arange(5, dtype="<u2"), "b": np.arange(3, dtype="u1"), "c": np.arange(4, dtype="<f4")})
+    n = struct.unpack_from("<I", data, 4)[0]
+    head = json.loads(data[8:8 + n])
+    for name, kind, at, size in head["arrays"]:
+        assert at % 4 == 0
+        assert np.frombuffer(data, {"u16": "<u2", "u8": "u1", "f32": "<f4"}[kind], size, at).tolist() == list(range(size)), name
+
+
+def test_started_twice_opens_the_running_page(app, monkeypatch, capsys):
+    opened, port = [], app.port
+    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(server.sys, "argv", ["atoms", "--port", str(port)])
+    server.main()
+    assert opened == [f"http://127.0.0.1:{port}"] and "already running" in capsys.readouterr().out
+    other = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)                        # some other program on the port
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    monkeypatch.setattr(server.sys, "argv", ["atoms", "--port", str(other.server_address[1])])
+    with pytest.raises(SystemExit, match="Another program"):
+        server.main()
+    other.shutdown()
+    other.server_close()
+    assert len(opened) == 1
+
+
+def test_a_second_copy_leaves_the_first_ones_pictures(app, tmp_path):
+    mine = tmp_path / ("b" * 16)
+    mine.mkdir()
+    with open(tmp_path / ".lock", "w") as first, open(tmp_path / ".lock", "w") as second:
+        server.fcntl.flock(first, server.fcntl.LOCK_SH)
+        server.tidy(second)
+        assert mine.exists()
+        server.fcntl.flock(first, server.fcntl.LOCK_UN)
+        server.tidy(second)
+        assert not mine.exists()
+
+
+def test_a_stopped_3d_job_leaves_no_picture(app, tmp_path):
+    for name in ("input/" + "a" * 32 + ".png", "input/mine.png", "output/shape_00001_.glb"):
+        f = tmp_path / "home/comfy" / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    server.forget()
+    assert [f.name for f in (tmp_path / "home").rglob("*.*")] == ["mine.png"]        # only what the app named itself
+
+
+def test_relief_from_a_known_depth(monkeypatch):
+    img = Image.new("RGB", (400, 300), (30, 30, 30))
+    a = np.asarray(img).copy()
+    yy, xx = np.mgrid[0:300, 0:400]
+    inside = (xx - 200) ** 2 + (yy - 150) ** 2 < 100 ** 2
+    a[inside] = 200
+    img = Image.fromarray(a)
+
+    def near(pic, res=0):                                    # brighter = nearer, falling away to the right
+        v = np.asarray(pic.convert("L"), np.float32) / 255
+        return v - np.linspace(0, 0.3, pic.width, dtype=np.float32)
+    monkeypatch.setattr(pictures, "_near", near)
+    r = pictures.relief(img, inside.astype(np.float32))
+    m, h = r["mask"], r["height"]
+    assert 0.6 < m.mean() < 0.72 and h.min() >= 0 and h.max() <= 1 and h[~m].max() == 0
+    assert h[512, 150:250].mean() > h[512, 774:874].mean() + 0.3
+    assert set(pictures.facts(r)) == {"mean", "spread", "dark", "aspect"}
+
+
+def test_a_cut_out_picture_keeps_its_own_outline():
+    img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    img.paste((255, 0, 0, 255), (20, 20, 80, 80))
+    assert abs((pictures.subject(img) > 0.5).mean() - 0.36) < 0.01
+
+
+def test_thickness_of_a_plate():
+    n = 200                                                    # two facing sheets 0.02 apart, 1 wide
+    g = np.linspace(-0.5, 0.5, n)
+    x, y = np.meshgrid(g, g)
+    top = np.stack([x.ravel(), y.ravel(), np.full(n * n, 0.01)], 1)
+    i = (np.arange(n - 1)[:, None] * n + np.arange(n - 1)[None]).ravel()
+    up = np.concatenate([np.stack([i, i + 1, i + n], 1), np.stack([i + 1, i + n + 1, i + n], 1)])
+    pos, tri = np.concatenate([top, top * [1, 1, -1]]).astype(np.float32), np.concatenate([up, up[:, ::-1] + n * n])
+    assert np.median(solid.thickness(pos, tri)) < 0.03
+    assert np.median(solid.thickness(pos * [1, 1, 20], tri)) == pytest.approx(16 / 256)
+
+
+def test_a_new_wish_stops_a_long_job(app, monkeypatch):
+    started = threading.Event()
+
+    def slow(img, mask, tell):
+        started.set()
+        assert solid._dropped.wait(5)
+        raise solid.SolidError("Stopped.")
+    monkeypatch.setattr(solid, "make", slow)
+    monkeypatch.setattr(pictures, "subject", lambda img, cut: np.ones((img.height, img.width), np.float32))
+    monkeypatch.setattr(pictures, "_near", lambda pic, res=0: np.asarray(pic.convert("L"), np.float32))
+    pid = json.loads(app("POST", "/api/picture", png())[1])["id"]
+    start = lambda kind: json.loads(app("POST", "/api/shape", json.dumps({"id": pid, "kind": kind}))[1])["job"]   # noqa: E731
+    long = start("solid")
+    assert started.wait(5)
+    short = start("relief")
+    for _ in range(100):
+        job = json.loads(app("GET", f"/api/job/{short}")[1])
+        if job["state"] != "running":
+            break
+        time.sleep(0.1)
+    assert job["state"] == "done" and json.loads(app("GET", f"/api/job/{long}")[1])["state"] == "failed"
+    assert app("GET", job["shape"])[1][:4] == b"ATOM"
+
+
+def test_the_bar_follows_the_engine():
+    assert solid.progress("loading")[0] == "Reading the picture"
+    bars = lambda *n: "".join(f"\r {k}/{t} [00:01<00:02, 1s/it]" for i, t in n for k in range(i + 1))   # noqa: E731, as in its log
+    assert solid.progress(bars((6, 12)))[0] == "Finding the rough form"
+    assert solid.progress(bars((12, 12), (1, 20)))[0] == "Building the shape"
+    assert solid.progress(bars((12, 12), (20, 20), (12, 12)))[0] == "Making the surface"
+    assert solid.progress(bars((12, 12), (20, 20), (12, 12), (12, 12))) == ("Closing the surface", 0.95)
+
+
+def test_whatever_a_model_says_stays_in_range():
+    c = director.clean({"reply": "x" * 900, "settings": {"size": 9999, "depth": float("nan"), "brightness": "x", "contrast": True, "sculpt": -4,
+                                                         "detail": "ultra", "kind": "solid", "block": "50 × 80 × 50", "path": "/etc/passwd"}})
+    assert c["settings"] == {"size": 145, "sculpt": 0, "kind": "solid", "block": [50, 80, 50]} and len(c["reply"]) == 600
+    assert director.clean({"settings": "no"})["settings"] == {}
+    assert "block" not in director.clean({"settings": {"block": "9999x1x1"}})["settings"]
+
+
+def test_built_in_rules():
+    say = lambda t, **now: director.ask("builtin", "chat", [], {"message": t, "settings": now})["settings"]   # noqa: E731
+    assert say("make it 80 mm please") == {"size": 80}
+    assert say("brighter and deeper", brightness=0.1, depth=0.3) == {"brightness": 0.25, "depth": 0.38}
+    assert say("use a 50x80x50 block") == {"block": [50, 80, 50]}
+    assert say("don't make it brighter, keep the size, just 20 mm less deep") == {}
+    assert say("brighter", brightness="x") == {"brightness": 0.15}
+    dark = director.ask("builtin", "start", [], {"facts": {"mean": 0.2, "spread": 0.15, "dark": 0.6}})["settings"]
+    assert dark["brightness"] > 0.2 and dark["contrast"] > 0.2 and dark["sculpt"] > 0.5
+
+
+def test_a_model_elsewhere_is_refused_and_the_rules_answer():
+    r = director.ask("local", "start", [b"x"], {}, {"url": "http://example.com:80", "model": "m"})
+    assert r["provider"] == "builtin" and "must run on this computer" in r["note"] and r["settings"]
+
+
+def test_a_local_model_gets_the_picture_and_is_understood():
+    seen = {}
+
+    class Model(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            text = 'Here you go:\n```json\n{"reply": "A cat.", "settings": {"brightness": 0.2, "size": 500}}\n```'
+            data = json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+    s = HTTPServer(("127.0.0.1", 0), Model)
+    threading.Thread(target=s.handle_request, daemon=True).start()
+    r = director.ask("local", "chat", [b"jpegbytes"], {"message": "hello"}, {"url": f"http://127.0.0.1:{s.server_address[1]}", "model": "m"})
+    s.server_close()
+    assert r == {"reply": "A cat.", "settings": {"brightness": 0.2, "size": 145}, "provider": "local", "note": ""}
+    assert seen["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,") and "crystal" in seen["messages"][0]["content"]

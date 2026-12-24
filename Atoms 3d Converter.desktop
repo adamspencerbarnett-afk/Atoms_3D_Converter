@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Atoms 3d Converter
+Comment=Turn a picture into checked laser dots for crystal
+Exec=./run.sh
+Icon=web/icon.svg
+Terminal=true
+Categories=Graphics;

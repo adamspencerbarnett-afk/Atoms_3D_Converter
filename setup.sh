@@ -2,7 +2,7 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 # Sets up Atoms 3d Converter. Safe to run again.
 #   ./setup.sh            the app and the photo relief (about 5 GB with its models)
-#   ./setup.sh --full3d   also full 3D: ComfyUI and Pixal3D in ~/.atoms3d (about 18 GB, an NVIDIA card with 24 GB)
+#   ./setup.sh --full3d   also full 3D: ComfyUI and Pixal3D in ~/.atoms3d (about 24 GB, an NVIDIA card with 24 GB)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 command -v uv >/dev/null || { echo "This needs uv: https://docs.astral.sh/uv/getting-started/installation/"; exit 1; }
@@ -30,11 +30,11 @@ if [ "${1:-}" = "--full3d" ]; then
   echo "Installing the 3D engine..."
   uv pip install -q --python "$home/ComfyUI/.venv/bin/python" torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.org/simple
   uv pip install -q --python "$home/ComfyUI/.venv/bin/python" -r "$home/ComfyUI/requirements.txt"
-  echo "Fetching the 3D model (about 9 GB, once)..."
+  echo "Fetching the 3D model (about 15 GB, once)..."
   .venv/bin/python - <<'PY'
 from huggingface_hub import hf_hub_download
 from atoms import solid
-for f in solid.NEEDS:
+for f in [*solid.NEEDS, solid.MANY]:
     hf_hub_download("Comfy-Org/Pixal3D", f, revision="18e1dedea2294d98e81a74897e6e760fb268ac07", local_dir=solid.COMFY / "models")
 PY
 fi

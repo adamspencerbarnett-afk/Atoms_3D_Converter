@@ -39,25 +39,37 @@
   </div>
 </section>
 
-<!-- The two kinds of shape -->
+<!-- The kinds of shape -->
 <section id="ways">
-  <h2>Two ways to make the shape</h2>
+  <h2>Three ways to make the shape</h2>
   <div class="way">
     <div class="pair"><img src="web/example/portrait.jpg" alt="The portrait picture" loading="lazy"><img src="home/portrait-turning.webp" alt="The portrait as dots in a turning crystal" loading="lazy"></div>
     <div><h3>Photo relief</h3><p>The front of the subject, sculpted from the photo in about 12 seconds. It keeps the real face, so it is the one for people, pets, couples and logos.</p></div>
   </div>
   <div class="way">
+    <div class="pair sheet"><img src="home/robot.jpg" alt="A white robot seen from the front, the side and the back" loading="lazy"><img src="home/robot-turning.webp" alt="The robot as dots in a turning crystal" loading="lazy"></div>
+    <div><h3>Full 3D from front, side and back</h3><p>The whole subject, all the way round. Give it the three views in one picture, or choose three pictures at once. The app finds the views and builds the shape in 2 to 5 minutes on a large graphics card.</p></div>
+  </div>
+  <div class="way">
     <div class="pair wide"><img src="home/cup.jpg" alt="A photo of a red coffee cup on a saucer" loading="lazy"><img src="home/cup-turning.webp" alt="The cup as dots in a turning crystal" loading="lazy"></div>
-    <div><h3>Full 3D</h3><p>The whole object, all the way round, in about 4 minutes on a large graphics card. The sides the photo does not show are a guess: here the cup gained a foot under its saucer.</p></div>
+    <div><h3>Full 3D from one picture</h3><p>Works too, but the sides the photo does not show are a guess: here the cup gained a foot under its saucer.</p></div>
   </div>
 </section>
 
 <!-- Ready prompts -->
 <section id="prompts">
   <h2>Prompts for your picture</h2>
-  <p>Any photo works. If you make one with AI, start from these and change the words in [brackets].</p>
-  <div class="prompt"><h3>Person or pet, for Photo relief</h3><blockquote id="p-relief"></blockquote><button data-prompt="relief">Copy prompt</button></div>
-  <div class="prompt"><h3>Object, for Full 3D</h3><blockquote id="p-solid"></blockquote><button data-prompt="solid">Copy prompt</button></div>
+  <p>Any photo works. If you make one with AI, pick the prompt for the result you want and change the words in [brackets].</p>
+  <div class="prompt"><h3>Portrait, for Photo relief</h3><blockquote id="p-relief"></blockquote><button data-prompt="relief">Copy prompt</button></div>
+  <div class="prompt"><h3>Whole figure, for Photo relief</h3><blockquote id="p-figure"></blockquote><button data-prompt="figure">Copy prompt</button></div>
+  <div class="prompt"><h3>Front, side and back, for Full 3D</h3><blockquote id="p-sheet"></blockquote><button data-prompt="sheet">Copy prompt</button></div>
+  <div class="prompt"><h3>Object, for Full 3D from one picture</h3><blockquote id="p-solid"></blockquote><button data-prompt="solid">Copy prompt</button></div>
+  <h3>For full 3D from several views</h3>
+  <ul>
+    <li>Front, side, back, in that order. The side view looks to the left edge of the picture.</li>
+    <li>The same subject, pose and height in every view, with clear gaps between them.</li>
+    <li>The app finds the views by itself, and you can correct a side it names wrongly.</li>
+  </ul>
   <h3>What makes a good picture</h3>
   <ul>
     <li>One clear subject with nothing cut off, on a plain background. The background becomes empty glass.</li>
@@ -90,7 +102,9 @@
 cd Atoms_3D_Converter
 ./setup.sh      # once, about 5 GB
 ./run.sh</pre>
-  <p>For Linux, with <a href="https://docs.astral.sh/uv/">uv</a>. An NVIDIA card makes it quick; without one it is slower. Full 3D is optional: <code>./setup.sh --full3d</code>, about 18 GB more and a 24 GB NVIDIA card.</p>
+  <p>It opens in your browser and stops by itself when you close its last tab.</p>
+  <p>For Linux, with <a href="https://docs.astral.sh/uv/">uv</a>. An NVIDIA card makes it quick; without one it is slower. Full 3D is optional: <code>./setup.sh --full3d</code>, about 24 GB more and a 24 GB NVIDIA card.</p>
+  <p>You can also <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter#the-website-version">host this website yourself</a>, on GitHub Pages or on your own computer.</p>
 </section>
 </main>
 

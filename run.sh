@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-# Starts Atoms 3d Converter and opens it in the browser. Options: --port N, --no-browser
+# Starts Atoms 3d Converter and opens it in the browser. Options: --port N, --no-browser, --stay (keep running after the last tab is closed)
 set -e
 cd "$(dirname "$(readlink -f "$0")")"
 [ -x .venv/bin/python ] || ./setup.sh

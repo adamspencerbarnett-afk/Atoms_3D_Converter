@@ -1,8 +1,7 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-"""Full 3D from one picture: Pixal3D run by a private ComfyUI (a separate program in ~/.atoms3d/ComfyUI, started when it
-is first needed, stopped after a while). setup.sh --full3d installs it. The rest of the app works without it."""
+"""Full 3D from one picture, or from front, side and back pictures: Pixal3D run by a private ComfyUI (a separate program
+in ~/.atoms3d/ComfyUI, started when it is first needed). setup.sh --full3d installs it. The rest works without it."""
 import atexit
-import io
 import json
 import os
 import re
@@ -23,6 +22,7 @@ HOME = Path(os.environ.get("ATOMS_HOME") or Path.home() / ".atoms3d")
 COMFY = HOME / "ComfyUI"
 NEEDS = ["diffusion_models/pixal3d_int8_convrot.safetensors", "vae/trellis_2_shape_vae_bf16.safetensors",
          "vae/trellis_2_texture_vae_bf16.safetensors", "clip_vision/dino_v3_L_naf_fp32.safetensors"]
+MANY = "diffusion_models/pixal3d_multiview_int8_convrot.safetensors"     # the same model, made for several views
 STAGES = [("Finding the rough form", 0.08, 0.20), ("Building the shape", 0.20, 0.38), ("Adding fine detail", 0.38, 0.70),
           ("Painting the light", 0.78, 0.92)]                  # the four samplers, in order, with their share of the bar
 _proc: subprocess.Popen | None = None
@@ -47,6 +47,11 @@ def fresh() -> None:
 
 def ready() -> bool:
     return (COMFY / "main.py").exists() and (COMFY / ".venv/bin/python").exists() and all((COMFY / "models" / f).exists() for f in NEEDS)
+
+
+def ready_views() -> bool:
+    """Can it also build from front, side and back pictures? (An extra model file, fetched by the same setup.)"""
+    return ready() and (COMFY / "models" / MANY).exists()
 
 
 def stop() -> None:
@@ -105,19 +110,23 @@ def forget() -> None:
             f.unlink(missing_ok=True)
 
 
-def graph(name: str, seed: int = 42, fine: int = 1536) -> dict:
-    """The official Pixal3D template, cut down: no camera guess (its model is non-commercial), no texture pictures."""
+def graph(names: dict[str, str], seed: int = 42, fine: int = 1536) -> dict:
+    """The official Pixal3D templates, cut down: no camera guess (its model is non-commercial), no texture pictures.
+    names: side -> picture file. One picture and several pictures use two versions of the model."""
     def n(kind, **i):
         return {"class_type": kind, "inputs": i}
 
     def sample(model, cond, steps, cfg, sch, s):
         return n("KSampler", model=[model, 0], positive=[cond, 0], negative=[cond, 1], latent_image=[cond, 2], seed=s, steps=steps,
                  cfg=cfg, sampler_name="euler", scheduler=sch, denoise=1.0)
+    many = len(names) > 1
+    look = {k: ["img-" + k, 0] for k in names}
     return {
-        "img": n("LoadImage", image=name),
+        **{"img-" + k: n("LoadImage", image=f) for k, f in names.items()},
         "clp": n("CLIPVisionLoader", clip_name="dino_v3_L_naf_fp32.safetensors"),
-        "cnd": n("Pixal3DConditioning", clip_vision_model=["clp", 0], image=["img", 0], camera_angle_x=49.13),
-        "net": n("UNETLoader", unet_name="pixal3d_int8_convrot.safetensors", weight_dtype="default"),
+        "cnd": n("Pixal3DMultiViewConditioning", clip_vision_model=["clp", 0], fov=20.0, **look) if many
+        else n("Pixal3DConditioning", clip_vision_model=["clp", 0], image=look["front"], camera_angle_x=49.13),
+        "net": n("UNETLoader", unet_name=(MANY if many else NEEDS[0]).split("/")[1], weight_dtype="default"),
         "vae": n("VAELoader", vae_name="trellis_2_shape_vae_bf16.safetensors"),
         "a1": n("CFGOverride", model=["net", 0], cfg=1.0, start_percent=0.667, end_percent=1.0),
         "a2": n("RescaleCFG", model=["a1", 0], multiplier=0.7),
@@ -173,25 +182,41 @@ def read_glb(data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
     return pos, tri, col
 
 
-def make(img: Image.Image, mask: np.ndarray, tell) -> dict:
-    """The cut-out subject -> {position, index, light, extent}: y up, front towards +z, centred, longest side 1."""
+def frame(views: dict[str, tuple[Image.Image, np.ndarray]]) -> dict[str, Image.Image]:
+    """Every view as the engine wants it: the subject on black, centred, 1024 x 1024, and equally tall in all of them."""
+    boxes = {}
+    for k, (_, m) in views.items():
+        ys, xs = np.nonzero(m > 0.5)
+        boxes[k] = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    wide = max(1, *((x1 - x0) / (y1 - y0) for x0, y0, x1, y1 in boxes.values()))      # the widest view sets the frame for all
+    out = {}
+    for k, (img, m) in views.items():
+        x0, y0, x1, y1 = boxes[k]
+        side = round((y1 - y0) * wide * 1.1)
+        left, top = (x0 + x1 - side) // 2, (y0 + y1 - side) // 2
+        a = np.asarray(img.convert("RGB"), np.float32) * m[..., None]
+        out[k] = Image.fromarray(a.round().astype(np.uint8)).crop((left, top, left + side, top + side)).resize((1024, 1024), Image.Resampling.LANCZOS)
+    return out
+
+
+def make(views: dict[str, tuple[Image.Image, np.ndarray]], tell) -> dict:
+    """side -> (picture, mask); "front" is a must -> {position, index, light, extent}: y up, front towards +z, centred,
+    longest side 1."""
     if not ready():
-        raise SolidError("Full 3D is not installed yet. Run ./setup.sh --full3d in the app's folder (about 18 GB).")
-    ys, xs = np.nonzero(mask > 0.5)
-    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
-    side = round(max(x1 - x0, y1 - y0) * 1.1)
-    left, top = (x0 + x1 - side) // 2, (y0 + y1 - side) // 2
-    a = np.asarray(img.convert("RGB"), np.float32) * mask[..., None]                      # the subject on black
-    pic = Image.fromarray(a.round().astype(np.uint8)).crop((left, top, left + side, top + side)).resize((1024, 1024), Image.Resampling.LANCZOS)
+        raise SolidError("Full 3D is not installed yet. Run ./setup.sh --full3d in the app's folder (about 24 GB).")
+    if not ready_views():
+        views = {"front": views["front"]}
+    pics = frame(views)
     with _lock:
         _start(tell)
         if _dropped.is_set():
             raise SolidError("Stopped.")
-        name = f"{uuid.uuid4().hex}.png"
-        path = HOME / "comfy/input" / name
-        pic.save(path)
+        names = {k: f"{uuid.uuid4().hex}.png" for k in pics}
+        folder = HOME / "comfy/input"
         try:
-            pid = json.loads(_call("/prompt", {"prompt": graph(name)}))["prompt_id"]
+            for k, pic in pics.items():
+                pic.save(folder / names[k])
+            pid = json.loads(_call("/prompt", {"prompt": graph(names)}))["prompt_id"]
             out = _wait(pid, tell)
             glb = HOME / "comfy/output" / out.get("subfolder", "") / out["filename"]
             data = glb.read_bytes()
@@ -201,7 +226,8 @@ def make(img: Image.Image, mask: np.ndarray, tell) -> dict:
         except OSError as e:
             raise SolidError("The 3D engine stopped. Close other programs that use the graphics card and try again.") from e
         finally:
-            path.unlink(missing_ok=True)
+            for f in names.values():
+                (folder / f).unlink(missing_ok=True)
             try:
                 _call("/free", {"unload_models": True, "free_memory": True})
             except (OSError, urllib.error.URLError):
@@ -280,12 +306,3 @@ def thickness(pos: np.ndarray, tri: np.ndarray, grid: int = 256, reach: int = 16
         facing = seen[0][i] * n[:, 0] + seen[1][i] * n[:, 1] + seen[2][i] * n[:, 2]
         out[facing < -0.2] = step / grid
     return out
-
-
-def thumb(img: Image.Image, side: int = 768) -> bytes:
-    small = Image.new("RGB", img.size, (255, 255, 255))
-    small.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
-    small.thumbnail((side, side), Image.Resampling.LANCZOS)
-    b = io.BytesIO()
-    small.save(b, "JPEG", quality=88)
-    return b.getvalue()

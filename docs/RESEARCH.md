@@ -55,8 +55,20 @@ tested number, so the app does not assume it. The limit is a setting, and a test
 | Cut out the subject | BiRefNet (MIT) | hair and gaps kept, about 1 s |
 | Front relief ("3D Photo") | Depth Anything 3 (Apache 2.0), read whole and in zoomed tiles | tried on four pictures: detail down to cloth seams and engraved lettering, 2-5 s |
 | *Rejected* | MoGe-2 normals | [weights are CC BY-NC-SA](https://github.com/microsoft/MoGe#%EF%B8%8F-license): not allowed for a business that sells engravings, and not needed |
-| All round ("3D Model") | [Pixal3D](https://huggingface.co/TencentARC/Pixal3D) in [ComfyUI](https://blog.comfy.org/p/trellis2-and-pixal3d-are-now-native) | closest to the photo in [its paper](https://arxiv.org/html/2605.10922); fits 24 GB; nothing to compile |
+| All round ("3D Model") | [Pixal3D](https://huggingface.co/TencentARC/Pixal3D) in [ComfyUI](https://blog.comfy.org/p/trellis2-and-pixal3d-are-now-native). Its [several-views version](https://docs.comfy.org/tutorials/3d/pixal3d) takes front, left, back and right | closest to the photo in [its paper](https://arxiv.org/html/2605.10922); fits 24 GB; nothing to compile |
 
 Pixal3D is MIT. A [question about use in the EU](https://github.com/Comfy-Org/ComfyUI/issues/18483) was open when this was
 read, so check it before selling full 3D work there (TRELLIS.2, also MIT, is the swap). Its picture encoder is DINOv3, which
 has [Meta's own licence](https://ai.meta.com/resources/models-and-libraries/dinov3-license/). ComfyUI is GPL-3 and is therefore kept as a separate program, not part of this app.
+
+## Layered scenes
+How crystals get objects in front of, behind or around each other. Read 2026-12-24.
+- [Cockpit 3D](https://www.fauxhammer.com/tutorials/cockpit-3d-how-to-make-and-sell-professional-3d-crystal-portraits-from-photos/):
+  a composition step where a portrait is moved nearer or farther and several objects, text and flat artwork share one scene.
+- [A 3D crystal operator manual](https://fabacademy.org/2024/labs/inphb/students/koffi-droh/images/week15/manuel.pdf): each model and text gets its own dots,
+  then the clouds are combined into one file.
+- [Lumepoint](https://lumepoint-website.vercel.app/api/media/file/Lumepoint_User_Manual_v1.3.pdf): dots are split by hand into named layers and moved.
+- [Beyond Memories](https://beyond-memories.com/pages/occasions): a 3D subject with a flat 2D background behind it.
+- [US 6,630,644](https://patents.google.com/patent/US6630644B2/en): gaps between dots let the back show through and mix with the front.
+
+**Not found:** a tested distance between two objects, several files at different heights in xTool Studio, or a guide for one object inside another.

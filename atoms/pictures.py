@@ -1,5 +1,5 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-"""A picture -> the subject cut out -> a front relief (height, mask and light, each a square grid).
+"""A picture -> the subject cut out -> a front relief (height, mask and light, each a square grid) in true proportions.
 
 Models (local, both fine for commercial use): BiRefNet (MIT) finds the subject, Depth Anything 3 mono (Apache 2.0) says
 how near every pixel is. Depth is read twice: once whole for the big shape, once in 3 x 3 zoomed tiles for the small
@@ -73,23 +73,34 @@ def _session(name: str):
 
 
 def _run(name: str, x: np.ndarray) -> np.ndarray:
-    """One model run; when the graphics card is full (another program), the same run on the processor."""
+    """One model run; when the graphics card is full (another program), the same run on the processor,
+    which takes much longer."""
     global _rest
     if _rest:
         _rest.cancel()
     _rest = threading.Timer(IDLE, release)
     _rest.daemon = True
     _rest.start()
-    s = _session(name)
     try:
-        return s.run(None, {s.get_inputs()[0].name: x})[0]
+        return _once(name, x)
     except Exception:                                      # onnxruntime raises its own family of errors
-        if "CUDAExecutionProvider" not in s.get_providers():
+        if name not in _sessions or "CUDAExecutionProvider" not in _sessions[name].get_providers():
+            raise
+    for k in list(_sessions):                              # first give back the app's own memory and try the card again
+        del _sessions[k]
+    try:
+        return _once(name, x)
+    except Exception:
+        s = _sessions.pop(name, None)                      # the next run tries the card again
+        if s is None:
             raise
         s.set_providers(["CPUExecutionProvider"])
-        out = s.run(None, {s.get_inputs()[0].name: x})[0]
-        _sessions.pop(name, None)                          # try the card again next time
-        return out
+        return s.run(None, {s.get_inputs()[0].name: x})[0]
+
+
+def _once(name: str, x: np.ndarray) -> np.ndarray:
+    s = _session(name)
+    return s.run(None, {s.get_inputs()[0].name: x})[0]
 
 
 def release() -> None:
@@ -116,6 +127,15 @@ def load(data: bytes) -> Image.Image:
         raise PictureError("This picture is too small. Use one at least 64 pixels wide; 1000 or more is best.")
     img.thumbnail((2400, 2400), Image.Resampling.LANCZOS)
     return img
+
+
+def thumb(img: Image.Image, side: int = 768) -> bytes:
+    small = Image.new("RGB", img.size, (255, 255, 255))
+    small.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
+    small.thumbnail((side, side), Image.Resampling.LANCZOS)
+    b = io.BytesIO()
+    small.save(b, "JPEG", quality=88)
+    return b.getvalue()
 
 
 def resize(a: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -183,6 +203,21 @@ def subject(img: Image.Image, cut: bool = True) -> np.ndarray:
     return m
 
 
+def sheet(m: np.ndarray) -> list[tuple[int, int, int, int]]:
+    """Three or four figures of one height side by side (front, side, back): their boxes from left to right, else []."""
+    b = m > 0.5
+    used = b.sum(0) > max(1, 0.002 * b.shape[0])
+    edge = np.flatnonzero(np.diff(np.concatenate([[False], used, [False]]).astype(np.int8)))
+    found = []
+    for x0, x1 in zip(edge[::2], edge[1::2]):
+        ys = np.flatnonzero(b[:, x0:x1].any(1))
+        found.append((int(x0), int(ys[0]), int(x1), int(ys[-1]) + 1))
+    tall = max((y1 - y0 for _, y0, _, y1 in found), default=0)
+    found = [f for f in found if f[3] - f[1] > 0.1 * tall]                                # specks do not count
+    same = all(f[3] - f[1] > 0.93 * tall for f in found) and np.ptp([(f[1] + f[3]) / 2 for f in found] or [0]) < 0.05 * tall
+    return found if len(found) in (3, 4) and same else []
+
+
 # ------------------------------------------------------------------------------------------------ the relief
 def _near(img: Image.Image, res: int = 1036) -> np.ndarray:
     """How near each pixel is (higher = nearer), at the picture's size."""
@@ -214,12 +249,44 @@ def depth(img: Image.Image, m: np.ndarray, tiles: int = 3) -> np.ndarray:
                 acc[s] += ((d - dm) * k + gm) * w
                 tot[s] += w
     tiled = np.where(tot > 0, acc / np.maximum(tot, 1e-9), whole)
-    r = t / 7                                              # big shape from the whole, small shape from the tiles
+    r = t / 14                                             # big shape (a nose counts) from the whole, small shape from the tiles
     return blur_in(whole, m, r) + tiled - blur_in(tiled, m, r)
 
 
+def widest(m: np.ndarray) -> float:
+    """The widest place of the subject as a share of its longer side: about 0.3 for a standing person, 0.6 for a bust."""
+    ys, xs = np.nonzero(m[::4, ::4])
+    q, k = np.pad(m[::4, ::4], 1), 0
+    while q.any():
+        q, k = shrink(q, 1), k + 1
+    return 2 * k / max(np.ptp(ys) + 1, np.ptp(xs) + 1)
+
+
+def proportions(near: np.ndarray, m: np.ndarray) -> tuple[np.ndarray, float]:
+    """Nearness from the model -> (height 0-1 in true proportions, depth as a share of the longer side).
+
+    The model gives 1 / distance: used as it is, it stretches whatever is closest to the camera (noses, toes). How much
+    the distance varies also tells how deep the subject is: a clock is flat, a bust is not. The numbers were fitted to
+    32 pictures of 3D models whose true depth is known (docs/PLAN.md, section 3).
+    """
+    lo, hi = np.percentile(near[m], 0.5), np.percentile(near[m], 99.8)
+    h = -1 / np.maximum(near, max(0.9 * lo, 1e-3))         # stray far pixels must not run away
+    wide = widest(m)
+    deep = 0.76 * wide ** 0.23 * max(np.log(max(hi, 1e-3) / max(lo, 0.2)), 0.05)
+    deep = float(np.clip(deep, 0.1, 0.45))
+    a, b = np.percentile(h[m], 0.5), np.percentile(h[m], 99.8)
+    ys, xs = np.nonzero(m)
+    if np.ptp(ys) > 1.5 * np.ptp(xs) and wide < 0.45:      # a standing figure: the model lets it lean back, feet far away
+        y = np.arange(m.shape[0], dtype=np.float64)[:, None]
+        h = h - np.polyfit(ys, h[m], 1)[0] * y
+        a2, b2 = np.percentile(h[m], 0.5), np.percentile(h[m], 99.8)
+        deep *= min(1.0, (b2 - a2) / max(b - a, 1e-9))
+        a, b = a2, b2
+    return np.clip((h - a) / max(b - a, 1e-9), 0, 1), round(float(max(deep, 0.1)), 2)
+
+
 def relief(img: Image.Image, mask: np.ndarray, detail: float = 0.35) -> dict:
-    """-> height (0-1, float32), mask (bool) and light (0-1), GRID x GRID, plus `box`: the subject's share of the frame."""
+    """-> height (0-1, float32), mask (bool) and light (0-1), GRID x GRID, plus `box`: the subject's share of the frame, and `depth`: how deep it should be."""
     rgb = img.convert("RGB")
     x0, y0, x1, y1 = _box(mask > 0.5, 0.04)
     side = max(x1 - x0, y1 - y0)
@@ -243,14 +310,13 @@ def relief(img: Image.Image, mask: np.ndarray, detail: float = 0.35) -> dict:
         h = np.where(have > 0, inner, h)
     lum = np.asarray(sq, np.float64) @ np.array([0.2126, 0.7152, 0.0722]) / 255
 
-    lo, hi = np.percentile(h[m], 0.5), np.percentile(h[m], 99.8)
-    h = np.clip((h - lo) / max(hi - lo, 1e-9), 0, 1)
+    h, deep = proportions(h, m)
     # the picture's finest light and dark as a little shape: hair, fur, cloth
     fine = blur(lum, 1) - blur(lum, 4)
     h = np.clip(h + detail * 0.10 * np.clip(fine, -0.15, 0.15), 0, 1)
 
     return {"height": (h * m).astype(np.float32), "mask": m, "light": tone(lum, m).astype(np.float32),
-            "box": subject_box(m)}
+            "box": subject_box(m), "depth": deep}
 
 
 def tone(lum: np.ndarray, m: np.ndarray) -> np.ndarray:
@@ -271,4 +337,4 @@ def facts(r: dict) -> dict:
     v = r["light"][r["mask"]]
     b = r["box"]
     return {"mean": round(float(v.mean()), 3), "spread": round(float(v.std()), 3), "dark": round(float((v < 0.2).mean()), 3),
-            "aspect": round((b[2] - b[0]) / max(b[3] - b[1], 1e-6), 3)}
+            "aspect": round((b[2] - b[0]) / max(b[3] - b[1], 1e-6), 3), "depth": r["depth"]}

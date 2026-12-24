@@ -64,6 +64,13 @@ a { color: var(--ink); }
 summary { cursor: pointer; color: var(--soft); margin: 4px 0 16px; }
 summary:hover { color: var(--ink); }
 input[type=checkbox] { flex: none; margin-top: 3px !important; accent-color: var(--laser); width: 16px; height: 16px; margin: 0; }
+#views { margin: -8px 0 20px; }
+#views p { margin: 0 0 8px; color: var(--soft); font-size: 13px; }
+#views .row { display: flex; gap: 8px; flex-wrap: wrap; }
+#views label { width: 74px; }
+#views img { display: block; width: 74px; height: 74px; object-fit: contain; background: #0c1211; border-radius: 3px; margin-bottom: 4px; }
+#views select { width: 74px; padding: 4px 2px; font-size: 12px; }
+#b-side { margin-top: 10px; width: 100%; }
 .field { display: grid; grid-template-columns: 1fr auto; align-items: baseline; margin-bottom: 16px; }
 .field label { color: var(--soft); }
 .field output { font-variant-numeric: tabular-nums; }

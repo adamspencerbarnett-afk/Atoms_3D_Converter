@@ -93,3 +93,5 @@ footer p { max-width: 90ch; }
   ol li p { grid-column: 2; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.pair.sheet img:first-child { object-fit: contain; background: #fff; }
+.pair.sheet { grid-template-columns: 1.55fr 1fr; }

@@ -21,6 +21,7 @@ work area, zero point. Nobody needs it on a normal day.
 |---|---|
 | Cut out the background | automatic (BiRefNet) |
 | Turn the picture into 3D | automatic: *Photo relief* (Depth Anything 3) or *Full 3D* (Pixal3D) |
+| Views of one subject | automatic: a sheet with front, side and back is split, and full 3D uses all of them |
 | Convert to a point cloud | automatic and live (dot engine) |
 | Resize without cracking | automatic: dots are **laid again in millimetres**, never scaled |
 | Light, brightness, contrast | director or auto first, then three controls |
@@ -34,6 +35,7 @@ work area, zero point. Nobody needs it on a normal day.
  ┌──────────────────────────────────────┐  picture     ┌──────────────────────────────────┐
  │ app.js      state, controls          │ ───────────► │ server.py    127.0.0.1 only, jobs │
  │ stage.js    crystal view (Three.js)  │ ◄─────────── │ pictures.py  cut out, relief      │
+ │                                      │              │ views.py     front, side, back    │
  │ engine/     no page, no server:      │  shape       │ solid.py     full 3D (ComfyUI)    │
  │   shape.js  grid or mesh -> mm       │              │ director.py  a local model or  │
  │   auto.js   size -> gaps, layers     │ ◄──────────► │              | built-in rules     │
@@ -50,6 +52,27 @@ Rules that keep it sound:
 - **The AI proposes settings, never dots.** Its answer is a small JSON object, limited to allowed ranges by the server.
 - **Everything works with no language model at all**: built-in rules choose the settings.
 - Each AI part can be swapped without touching the others: a cut-out, a depth map, a mesh or a settings object.
+
+### True proportions (`pictures.proportions`)
+The depth model answers with nearness, 1 / distance. Used directly, that stretched whatever is closest to the camera: noses and
+toes. Measured on 32 pictures of 16 3D models whose true depth is known, error as a share of the subject's size:
+
+| | First version | Now |
+|---|---|---|
+| Length of the nose, true = 1 (8 pictures of heads) | 1.24 to 1.61 | 0.79 to 0.92 |
+| Standing people (4) | 6.2 % | 1.9 % |
+| All 32 | 7.4 % | 6.2 % |
+
+What changed:
+1. Nearness is turned into real distance.
+2. The size of a nose comes from the reading of the whole picture; the zoomed tiles add only finer shape.
+3. The starting depth is read from the picture: the more the distance changes, the deeper the subject (a clock 0.14 of its size, a bust
+   about 0.35). It stops at 0.45, because deeper reliefs need much larger crystals, so a bird flying at the camera stays too flat.
+4. Tall, narrow subjects are set upright, because the model lets them lean back. A potted plant got slightly worse by it (4.2 to 5.1 %).
+
+### Several views (`views.py`)
+Three or four figures of one height in one picture are a sheet: front, left, back, right, the subject's own left. The page shows them and lets the user
+correct a side. The relief of the front appears first; full 3D follows from all views. Single extra pictures can be added.
 
 ## 4. The core idea: safe by construction
 1. The rule, as strict as the tested grid: two dots are at least the gap across apart **or** at least the gap along the
@@ -123,3 +146,25 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | Uploads could start Ghostscript | fixed list of picture formats; pictures deleted when the app stops |
 | Ten controls | five shown, four under "More" |
 | Leave full 3D out | kept, as an optional install: it was asked for, and runs separately |
+
+## 10. Next: layered scenes
+**What it is.** In many shop crystals several things stand at different depths: a name in front of a couple, a heart around them, a
+skyline behind. The makers' tools do it by **composing**: each object is its own shape, placed left, right, nearer or farther
+in one block, and everything is saved as one set of dots ([sources](RESEARCH.md#layered-scenes)). The AI does not make the
+layers; it makes the objects. So one picture per object works best, not one picture with everything in it.
+
+**How this app will do it**
+1. **Objects list.** "Add an object": another picture (relief or full 3D), a line of text, or a flat backdrop. Each has size,
+   place, turn and brightness. Drag it in the crystal, or say "put the heart behind them".
+2. **One set of dots.** All objects go through `layDots` together, so the gap rule also holds between two objects. Nothing new is
+   needed for safety, and `checkDots` stays the judge.
+3. **Front stays readable.** Dots are see-through, so what is behind shines through. `hiddenDots` ("Fade the back") already thins what the
+   front covers; it will work across objects.
+4. **Inside another object** (a ship in a bottle, a heart in a chest): the outer one becomes a sparse shell, about a quarter of its dots, the inner one
+   stays dense. "See-through" is one switch on the outer object.
+5. **Help from AI, later.** Split one picture into its objects with a segmentation model, use the depth reading to place them, and let the director
+   suggest the order. The prompt for the user stays simple: the same light and style for each object, one object per picture.
+
+Order of work: 1 to 3 with pictures, then text and backdrop, then see-through shells, then the automatic split.
+
+**Open:** no source gives a tested distance between objects, so the first test block should hold two flat patches at 1, 2, 3 and 5 mm.

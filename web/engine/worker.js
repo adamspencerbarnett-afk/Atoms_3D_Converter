@@ -26,8 +26,8 @@ const jobs = {
   shape({ buffer }) {
     shape = parseShape(buffer);
     laid = null;
-    const { kind, box, extent, facts } = shape;
-    return { kind, box, extent, facts };
+    const { kind, box, extent, facts, views } = shape;
+    return { kind, box, extent, facts, views };
   },
   async lay({ settings, machine, draft }, id, tell) {
     laid = null;                                              // never save dots of an earlier size

@@ -116,9 +116,10 @@ def ask_builtin(moment: str, context: dict) -> dict:
     if moment == "start":
         f = context.get("facts") if isinstance(context.get("facts"), dict) else {}
         mean, spread, dark = (f[k] if isinstance(f.get(k), (int, float)) else d for k, d in (("mean", 0.5), ("spread", 0.27), ("dark", 0.2)))
+        depth = f["depth"] if isinstance(f.get("depth"), (int, float)) else 0.38
         return {"reply": "Settings chosen from the light in your picture.",
                 "settings": {"brightness": max(-0.35, min(0.4, (0.5 - mean) * 0.9)), "contrast": max(-0.2, min(0.45, (0.26 - spread) * 2.5)),
-                             "sculpt": 0.3 + min(0.3, max(0.0, dark - 0.25)), "light_x": -0.4, "light_y": 0.5, "depth": 0.38}}
+                             "sculpt": 0.3 + min(0.3, max(0.0, dark - 0.25)), "light_x": -0.4, "light_y": 0.5, "depth": depth}}
     if moment == "chat":
         said, out = str(context.get("message") or "").lower(), {}
         unsure = re.search(r"\b(not|don'?t|never|without|keep|but|no)\b", said)     # rules cannot follow a sentence with a twist

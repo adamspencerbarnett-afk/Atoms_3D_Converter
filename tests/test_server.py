@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from atoms import director, pictures, server, solid
+from atoms import director, pictures, server, solid, views
 
 
 @pytest.fixture()
@@ -59,6 +59,7 @@ def test_other_websites_are_refused(app):
     assert app("POST", "/api/picture", png(), Origin="http://evil.example")[0] == 403
     assert app("POST", "/api/picture", png(), Origin=None)[0] == 403
     assert app("POST", "/api/picture", png(), X_Atoms=None)[0] == 403
+    assert app("POST", "/api/bye", b"bye", Origin="http://evil.example")[0] == 403
 
 
 def test_pictures_in_and_bad_files_out(app, tmp_path):
@@ -83,6 +84,68 @@ def test_packed_shape_can_be_read_back():
     for name, kind, at, size in head["arrays"]:
         assert at % 4 == 0
         assert np.frombuffer(data, {"u16": "<u2", "u8": "u1", "f32": "<f4"}[kind], size, at).tolist() == list(range(size)), name
+
+
+def test_the_app_stops_with_its_last_tab(app, monkeypatch):
+    monkeypatch.setattr(server, "tabs", server.Tabs())
+    monkeypatch.setattr(server, "GRACE", 0.3)
+    monkeypatch.setattr(server, "LOST", 60)
+
+    def tab():
+        c = http.client.HTTPConnection("127.0.0.1", app.port, timeout=5)
+        c.request("GET", "/api/tab")
+        r = c.getresponse()
+        assert r.status == 200 and r.fp.readline() == b": open\n"
+        return c, r
+
+    def close(t):
+        t[1].close()
+        t[0].close()
+    assert not server.tabs.over()                              # nobody came yet: it waits
+    one = tab()
+    app("POST", "/api/bye", b"bye", X_Atoms=None)                             # a reload: goodbye, then back at once
+    close(one)
+    two = tab()
+    time.sleep(0.5)
+    assert not server.tabs.over()
+    close(two)                                                 # gone without a goodbye: the long wait
+    time.sleep(0.5)
+    assert server.tabs.open == 0 and not server.tabs.over()
+    app("POST", "/api/bye", b"{}")
+    time.sleep(0.5)
+    assert server.tabs.over()
+
+
+def test_sides_of_a_subject(app, tmp_path, monkeypatch):
+    a = np.full((300, 600, 3), 255, np.uint8)
+    for x in (60, 270, 450):                                   # front, side and back, equally tall
+        a[30:270, x:x + (40 if x == 270 else 90)] = 60
+    monkeypatch.setattr(pictures, "subject", lambda img, cut=True: (np.asarray(img.convert("L")) < 128).astype(np.float32))
+    b = io.BytesIO()
+    Image.fromarray(a).save(b, "PNG")
+    pid = json.loads(app("POST", "/api/picture", b.getvalue())[1])["id"]
+    seen = views.cut(tmp_path / pid)
+    assert list(seen) == ["front", "left", "back"] and views.public(tmp_path / pid)["sides"] == ["front", "left", "back"]
+    assert np.flatnonzero(seen["left"][1].any(0))[[0, -1]].tolist() == [270, 309]
+    pics = solid.frame(seen)
+    rows = [np.flatnonzero(np.asarray(p.convert("L")).max(1) > 30) for p in pics.values()]
+    assert all(p.size == (1024, 1024) for p in pics.values()) and np.ptp([len(r) for r in rows]) <= 2      # one scale for all
+    assert app("GET", f"/api/view/{pid}/1")[1][:2] == b"\xff\xd8"
+    side = lambda at, to: app("POST", "/api/side", json.dumps({"id": pid, "at": at, "side": to}))   # noqa: E731
+    assert json.loads(side(1, "back")[1])["sides"] == ["front", "back", "left"]             # two that want one side swap
+    assert side(0, "none")[0] == 422 and side(9, "left")[0] == 422 and side(1, "top")[0] == 422
+    assert json.loads(app("POST", f"/api/view/{pid}", png())[1])["sides"][-1] == "right"
+    assert app("POST", "/api/view/0123456789abcdef", png())[0] == 404
+
+
+def test_one_or_two_subjects_are_not_a_sheet():
+    m = np.zeros((300, 600), np.float32)
+    m[30:270, 60:200] = 1
+    assert pictures.sheet(m) == []
+    m[30:270, 300:440] = 1
+    assert pictures.sheet(m) == []
+    m[150:270, 500:560] = 1                                    # a family: not one height
+    assert pictures.sheet(m) == []
 
 
 def test_started_twice_opens_the_running_page(app, monkeypatch, capsys):
@@ -138,7 +201,35 @@ def test_relief_from_a_known_depth(monkeypatch):
     m, h = r["mask"], r["height"]
     assert 0.6 < m.mean() < 0.72 and h.min() >= 0 and h.max() <= 1 and h[~m].max() == 0
     assert h[512, 150:250].mean() > h[512, 774:874].mean() + 0.3
-    assert set(pictures.facts(r)) == {"mean", "spread", "dark", "aspect"}
+    assert set(pictures.facts(r)) == {"mean", "spread", "dark", "aspect", "depth"}
+
+
+def test_a_nose_keeps_its_true_length(monkeypatch):
+    """The model gives nearness (1 / distance). A face with a nose must come out in the proportions it was made with."""
+    yy, xx = np.mgrid[0:500, 0:500]
+    far = np.hypot(xx - 250, yy - 250)
+    inside = far < 200
+    true = np.where(inside, 0.7 * np.sqrt(np.maximum(0, 1 - (far / 200) ** 2)), 0) + 0.3 * np.exp(-(far / 25) ** 2)     # the nose is 0.3 of the depth
+    img = Image.fromarray((true * 255).round().astype(np.uint8)).convert("RGB")           # the picture carries the true height
+    monkeypatch.setattr(pictures, "_near", lambda pic, res=0: 1 / (2.2 - 1.2 * np.asarray(pic.convert("L"), np.float32) / 255))
+    h = pictures.relief(img, inside.astype(np.float32), detail=0)["height"]
+    row = lambda x: float(h[512, round(512 + (x - 250) * 1024 / 432)])   # noqa: E731
+    cheek, nose = row(310), row(250)
+    lost = true[250, 310] - true[250, 250]
+    assert abs((nose - cheek) + lost) < 0.06, f"nose {nose - cheek:.2f}, true {-lost:.2f}"
+
+
+def test_depth_follows_the_subject():
+    yy, xx = np.mgrid[0:1024, 0:1024] / 1024.0
+    bust = (np.abs(xx - 0.5) < 0.33) & (np.abs(yy - 0.5) < 0.48)
+    round_ = 1 - 1.2 * ((xx - 0.5) ** 2 + (yy - 0.5) ** 2)
+    flat, deep = (pictures.proportions(1 / (3 - k * round_), bust)[1] for k in (0.3, 2.0))
+    assert flat < 0.15 and 0.3 < deep <= 0.45
+    figure = (np.abs(xx - 0.5) < 0.12) & (np.abs(yy - 0.5) < 0.48)                 # stands straight, but was read leaning back
+    lean = 1 / (3 - 0.4 * np.cos((xx - 0.5) * 12) + 0.9 * yy)
+    h, d = pictures.proportions(lean, figure)
+    rows = [h[y, 512] for y in (60, 512, 960)]
+    assert max(rows) - min(rows) < 0.1 and d < 0.2
 
 
 def test_a_cut_out_picture_keeps_its_own_outline():
@@ -162,12 +253,12 @@ def test_thickness_of_a_plate():
 def test_a_new_wish_stops_a_long_job(app, monkeypatch):
     started = threading.Event()
 
-    def slow(img, mask, tell):
+    def slow(seen, tell):
         started.set()
         assert solid._dropped.wait(5)
         raise solid.SolidError("Stopped.")
     monkeypatch.setattr(solid, "make", slow)
-    monkeypatch.setattr(pictures, "subject", lambda img, cut: np.ones((img.height, img.width), np.float32))
+    monkeypatch.setattr(pictures, "subject", lambda img, cut=True: np.ones((img.height, img.width), np.float32))
     monkeypatch.setattr(pictures, "_near", lambda pic, res=0: np.asarray(pic.convert("L"), np.float32))
     pid = json.loads(app("POST", "/api/picture", png())[1])["id"]
     start = lambda kind: json.loads(app("POST", "/api/shape", json.dumps({"id": pid, "kind": kind}))[1])["job"]   # noqa: E731

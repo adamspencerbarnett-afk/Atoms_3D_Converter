@@ -4,8 +4,17 @@
 import { Stage } from './stage.js';
 import { MACHINE, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
 import { shapeSize, loadShape } from './engine/shape.js';
-import { PROMPTS } from './prompts.js';
+import { PROMPTS, USES } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
+
+// The app's own server stops when its last tab is gone. One tab at a time holds the line; when it closes, the next takes over.
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) {
+  const hold = () => new Promise(() => {
+    const line = new EventSource('/api/tab');
+    addEventListener('pagehide', () => { navigator.sendBeacon('/api/bye', 'bye'); line.close(); });
+  });
+  if (navigator.locks) navigator.locks.request('atoms-tab', hold); else hold();
+}
 
 const $ = (id) => document.getElementById(id);
 const START = { size: 50, depth: 0.38, brightness: 0, contrast: 0, sculpt: 0.3, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
@@ -130,6 +139,7 @@ function paint() {
   if (![...list.options].some((o) => o.value === key)) list.add(new Option(blockName(s.block), key));
   list.value = key;
   $('f-depth').hidden = state.kind === 'solid';
+  paintViews();
   $('f-rear').hidden = state.kind !== 'solid';
   for (const r of document.querySelectorAll('#panel input[type=range]')) r.style.setProperty('--at', `${((r.value - r.min) / (r.max - r.min)) * 100}%`);
   const [x, y] = s.light;
@@ -184,25 +194,29 @@ pad.addEventListener('keydown', (e) => {
   e.preventDefault();
   change({ light: state.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
 });
-for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; build(); });
+for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; paint(); build(); });
 $('rear').addEventListener('change', () => change({}));
 $('cut').addEventListener('change', () => { state.cut = $('cut').checked; build(); });
 
 // ------------------------------------------------------------------------------------------------ picture -> shape
-async function open(file) {
+const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name || '');
+/** One picture, or several of the same subject: the first is the front. */
+async function open(files) {
+  const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
   if (state.demo) { toast('This web demo shows the examples. Get the app to convert your own pictures.'); return; }
-  if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(file.name || '')) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
+  if (![file, ...sides].every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
   const turn = ++state.turn;
   $('toast').hidden = true;
   busy('Opening the picture', 0.02);
   try {
     const p = await (await api('/api/picture', file, true)).json();
+    for (const f of sides.slice(0, 5)) await api('/api/view/' + p.id, f, true);
     if (turn !== state.turn) return;
     const img = $('photo').firstElementChild;
     URL.revokeObjectURL(img.src);
     img.src = URL.createObjectURL(file);
-    Object.assign(state, { id: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), kind: 'relief', cut: true, shape: null, history: [], set: { ...START, light: [...START.light] } });
+    Object.assign(state, { id: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), kind: 'relief', cut: true, shape: null, history: [], views: [], set: { ...START, light: [...START.light] } });
     document.querySelector('[name=kind][value=relief]').checked = true;
     $('cut').checked = true;
     $('talk').replaceChildren();
@@ -246,6 +260,7 @@ async function build(first = false) {
     const buffer = await (await api(j.shape)).arrayBuffer();
     if (turn !== state.turn) return;
     state.shape = await engine('shape', { buffer }, null, [buffer]);
+    state.views = state.shape.views || [];
     laidFor = null;
     let wish = {};
     if (first) wish = translate((await direct('start', { quiet: true, provider: 'builtin' }, turn))?.settings || {});
@@ -255,6 +270,7 @@ async function build(first = false) {
     busy('');
     if (asked) await review(await asked, turn);
     else if (first) say('you', 'Settings chosen from the light in your picture.');
+    if (first && turn === state.turn && state.kind === 'relief' && state.views.length > 1) allRound();
   } catch (e) {
     if (turn !== state.turn) return;
     busy('');
@@ -268,6 +284,56 @@ async function build(first = false) {
     toast(e.message);
   }
 }
+
+/** Several views were found or given: the relief of the front is there at once, the full 3D shape follows by itself. */
+function allRound() {
+  const found = state.views.map((v) => SIDES[v].toLowerCase()).join(', ');
+  if (!state.status.views) { say('note', `Found these views: ${found}. This relief uses the front. To build full 3D from all of them, run ./setup.sh --full3d in the app's folder.`); return; }
+  say('you', `Found these views: ${found}. Building full 3D from them now, which takes a few minutes. For the front relief, choose Photo relief.`);
+  document.querySelector('[name=kind][value=solid]').checked = true;
+  state.kind = 'solid';
+  paint();
+  build();
+}
+const SIDES = { front: 'Front', left: 'Left side', back: 'Back', right: 'Right side', none: 'Not used' };
+function paintViews() {
+  const many = state.views?.length > 1;
+  $('views').hidden = state.demo || !state.id || !state.status.views || !(many || state.kind === 'solid');
+  const key = [state.id, state.kind, ...(state.views || [])].join();
+  if ($('views').hidden || $('views').dataset.key === key) return;      // painted already: sliders call this often
+  $('views').dataset.key = key;
+  $('views').firstElementChild.textContent = many ? 'Views of the subject. Correct a side if it is wrong.' : 'Full 3D guesses the sides it cannot see. More pictures make them true.';
+  const row = $('views').querySelector('.row');
+  row.replaceChildren(...(many ? state.views : []).map((side, at) => {
+    const l = document.createElement('label'), img = new Image(), s = document.createElement('select');
+    img.src = `/api/view/${state.id}/${at}`; img.alt = '';
+    s.append(...Object.entries(SIDES).map(([v, t]) => new Option(t, v)));
+    s.value = side; s.setAttribute('aria-label', `View ${at + 1} shows the`);
+    s.addEventListener('change', async () => {
+      try { state.views = (await (await api('/api/side', { id: state.id, at, side: s.value })).json()).sides; paintViews(); build(); } catch (e) { toast(e.message); s.value = side; }
+    });
+    l.append(img, s);
+    return l;
+  }));
+  $('b-side').hidden = state.views.length >= 6;
+}
+$('b-side').addEventListener('click', () => $('side').click());
+$('side').addEventListener('change', async (e) => {
+  const files = [...e.target.files], id = state.id;
+  e.target.value = '';
+  if (!files.length) return;
+  if (!files.every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
+  try {
+    let v;
+    for (const f of files) v = await (await api('/api/view/' + id, f, true)).json();
+    if (id !== state.id) return;
+    state.views = v.sides;
+    document.querySelector('[name=kind][value=solid]').checked = true;
+    state.kind = 'solid';
+    paint();
+    build();
+  } catch (err) { toast(err.message); }
+});
 
 // Examples: the app converts the picture for real; the web demo has no picture models and loads the finished shape.
 async function example(name) {
@@ -298,7 +364,7 @@ function demo() {
   $('cut').parentElement.hidden = true;
   $('b-new').textContent = 'Other example';
 }
-$('file').addEventListener('change', (e) => { open(e.target.files[0]); e.target.value = ''; });
+$('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; });
 $('b-new').addEventListener('click', () => { if (state.demo) location.reload(); else $('file').click(); });
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
@@ -307,10 +373,13 @@ for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('
   const box = $('prompt');
   box.hidden = false;
   box.value = PROMPTS[b.dataset.prompt];
+  $('use').hidden = false;
+  $('use').textContent = USES[b.dataset.prompt];
   box.select();
+  box.scrollIntoView({ block: 'nearest' });
   try { await navigator.clipboard.writeText(box.value); toast('Copied. Change the words in [brackets] to your subject.', true); } catch { toast('Press Ctrl+C to copy the prompt.', true); }
 });
-addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); open(e.dataTransfer.files[0]); });
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); open(e.dataTransfer.files); });
 addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); open(f); } });
 
 // ------------------------------------------------------------------------------------------------ the director

@@ -13,45 +13,89 @@ join, and the crystal breaks. This app never shrinks dots: **for every size it l
 every dot before it lets you save.
 
 ## What it does
-- Cuts out the subject and builds the shape: **Photo relief** (about 12 s) or **Full 3D** (about 4 min, optional)
-- Picks spacing, layers and crystal size for you
+- **Photo relief** (about 12 s): the front of the subject, sculpted from one picture. For faces, pets, whole figures, flat objects
+- **Full 3D** (2 to 5 min, optional): the whole subject, all the way round, from front, side and back views or from one picture
+- Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
 - Light, brightness and contrast, live on screen. They only hide or show safe dots
 - Saves PLY, XYZ or DXF with a setup sheet
 - Runs on your own computer. Your pictures stay there
 
-## Prompts for your picture
-Any photo works. If you make one with AI, change the words in [brackets].
+| Front, side and back in one picture | Full 3D |
+|:---:|:---:|
+| <img src="home/robot.jpg" width="380" alt="A white robot seen from the front, the side and the back"> | <img src="home/robot-turning.webp" width="280" alt="The robot as laser dots in a turning crystal"> |
 
-**Person or pet, for Photo relief**
+## Prompts for your picture
+Any photo works. If you make one with AI, pick the prompt for the result you want and change the words in [brackets].
+
+| You want | Give the app | Prompt |
+|---|---|---|
+| A face, a bust, a pet | one picture, turned slightly to one side | 1 |
+| A whole person or character from the front | one picture, straight from the front | 2 |
+| A figure you can walk around | **front, side and back**: in one wide picture, or as separate pictures chosen together | 3 |
+| An object you can walk around, from one picture | one picture from the front corner. The app guesses the rest | 4 |
+
+**1. Portrait, for Photo relief**
 ```
 Realistic portrait photo of [a golden retriever], head and chest, turned slightly to one side. One subject only, centred, nothing cut off, with empty space all around it. Plain mid-grey background, no floor, no props, no text. Soft studio light from the upper left, clear highlights and gentle shadows, no pure black areas. Sharp focus, crisp detail in the eyes and face. Portrait format 4:5, 2048 x 2560 pixels.
 ```
-
-**Object, for Full 3D**
+**2. Whole figure, for Photo relief**
+```
+Full-body photo of [a knight in armour], standing upright, seen straight from the front at chest height, arms a little away from the body. The whole figure from head to feet is visible, centred, nothing cut off, with empty space all around it. Plain white background, no floor, no props, no text. Soft even studio light, clear highlights, no pure black areas. Sharp focus from head to feet. Portrait format 2:3, 2048 x 3072 pixels.
+```
+**3. Front, side and back, for Full 3D**
+```
+Character turnaround sheet of [a friendly white robot]: three full views of exactly the same subject side by side in one picture. Left: front view. Middle: exact side view, facing left. Right: back view. Same height, same size, same upright pose and same details in all three, feet on one line, arms a little away from the body, wide empty gaps between the views. Straight-on camera at chest height, no perspective. Plain white background, no floor, no text, no labels. Soft even light, light to mid tones, no pure black areas. Sharp focus. Landscape format 3:2, 3072 x 2048 pixels.
+```
+**4. Object, for Full 3D from one picture**
 ```
 Realistic product photo of [a vintage toy car], one complete solid object, seen from the front corner and slightly above. The whole object is visible, centred, nothing cut off, with empty space all around it. Plain light-grey background, no table, no props, no text, no reflections. Soft even studio light, matte surface in light to mid tones, no thin wires or see-through parts. Sharp focus. Square format, 2048 x 2048 pixels.
 ```
 
-| A photo of an object | Full 3D |
+**For full 3D from several views**
+- The order is front, side, back. The side view looks to the **left** edge of the picture. A fourth view, the other side, is optional.
+- The same subject, the same pose and the same height in every view, with clear gaps between them.
+- The app finds the views by itself. If it names a side wrongly, correct it under the pictures in the panel.
+
+**For every picture:** one clear subject with nothing cut off, a plain background, soft light, and 1500 pixels or more on the long
+side. Black areas stay almost empty. Avoid hair-thin parts, small text and crowds.
+
+One picture never shows the back, so the app has to invent it:
+
+| A photo of an object | Full 3D from that one photo |
 |:---:|:---:|
-| <img src="home/cup.jpg" width="330" alt="Red coffee cup on a saucer"> | <img src="home/cup-turning.webp" width="330" alt="The cup as laser dots in a turning crystal"> |
+| <img src="home/cup.jpg" width="330" alt="Red coffee cup on a saucer"> | <img src="home/cup-turning.webp" width="330" alt="The cup as laser dots in a turning crystal. It gained a foot under its saucer"> |
 
-Full 3D guesses the sides the photo does not show. Here it added a foot under the saucer. Use Photo relief for faces.
-
-**A good picture** has one clear subject with nothing cut off, a plain background, soft light from one side, and 1500 pixels or
-more on the long side. Black areas stay almost empty. Avoid hair-thin parts, small text and crowds.
-
-## Install
-For Linux, with [uv](https://docs.astral.sh/uv/getting-started/installation/). An NVIDIA card makes it quick; without one it is slower.
+## Run it on your computer
+This is the full app: it converts your own pictures. For Linux, with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+An NVIDIA card makes it quick; without one it is slower.
 ```
 git clone https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter.git
 cd Atoms_3D_Converter
 ./setup.sh             # once, about 5 GB
 ./run.sh               # opens http://127.0.0.1:8353
 ```
-Full 3D, about 18 GB more and an NVIDIA card with 24 GB: `./setup.sh --full3d`
+- Full 3D needs about 24 GB more and an NVIDIA card with 24 GB: `./setup.sh --full3d`
+- **It stops by itself a few seconds after you close its last browser tab**, and deletes its copies of your pictures. Reloading
+  the page is fine. To keep it running: `./run.sh --stay`
+- Other options: `--port 9000`, `--no-browser`
+- Only your own computer can reach it.
 
-The web demo has the same dot engine but no picture models, so it works on the examples only.
+## The website version
+The same page also works as a plain website with no server behind it, for example on GitHub Pages. The picture models are too large
+for a web page, so it shows the examples only: turn, light and resize them, save their files, and save the test crystal.
+
+**On GitHub Pages:** in your copy of this repository open **Settings**, **Pages**. Under **Build and deployment** choose **Deploy from a
+branch**, then `main` and `/ (root)`, and **Save**. After a minute or two it is at `https://YOUR-NAME.github.io/YOUR-REPOSITORY/`.
+
+**On your own computer**, with nothing to install but Python:
+```
+cd Atoms_3D_Converter
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+Open http://127.0.0.1:8000 for the home page or http://127.0.0.1:8000/web/ for the demo. Press Ctrl+C to stop. Opening `index.html`
+with a double-click does not work: browsers block a page's scripts when it is opened as a file.
+
+**On any other web host:** upload `index.html`, `home/` and `web/`. There is nothing to build.
 
 ## Engrave it
 Engrave the **test crystal** first (**Machine**, then **Save test crystal**), find your laser's safe gap, then save your picture.

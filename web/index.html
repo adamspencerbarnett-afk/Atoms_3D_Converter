@@ -28,7 +28,8 @@
   <h2>Turn a picture into a&nbsp;crystal.</h2>
   <p>It becomes laser dots that keep a safe distance from each other at every size.</p>
   <label class="main" id="l-file" for="file">Choose a picture</label>
-  <input id="file" type="file" accept="image/*">
+  <input id="file" type="file" accept="image/*" multiple>
+  <input id="side" type="file" accept="image/*" multiple hidden>
   <p class="hint" id="how">or drop it anywhere, or paste it. JPG, PNG or WebP.</p>
   <div class="tries"><span>Or try one of these:</span>
     <button class="quiet" data-example="portrait"><img src="example/portrait.jpg" alt="">Portrait</button>
@@ -39,9 +40,11 @@
       <li>Any shape. 1500 pixels or more on the long side; over 2400 adds nothing.</li>
       <li>Soft light from one side. Light areas glow, black areas stay almost empty.</li>
       <li>Avoid hair-thin parts, small text and crowds.</li>
+      <li>For full 3D, show the front, side and back in one picture or choose several pictures at once. The app finds them.</li>
     </ul>
     <p>Making one with AI? Copy a prompt:</p>
-    <div class="pair"><button class="quiet" data-prompt="relief">Person or pet</button><button class="quiet" data-prompt="solid">Object, for full 3D</button></div>
+    <div class="pair"><button class="quiet" data-prompt="relief">Portrait</button><button class="quiet" data-prompt="figure">Whole figure</button><button class="quiet" data-prompt="sheet">Front, side and back, for full 3D</button><button class="quiet" data-prompt="solid">Object, for full 3D</button></div>
+    <p class="hint" id="use" hidden></p>
     <textarea id="prompt" readonly rows="8" aria-label="Prompt to paste into your picture maker" hidden></textarea>
   </details>
 </section>
@@ -52,6 +55,9 @@
     <label><input type="radio" name="kind" value="relief" checked><span>Photo relief</span></label>
     <label><input type="radio" name="kind" value="solid"><span>Full 3D</span></label>
   </div>
+
+  <!-- The sides of the subject, for full 3D -->
+  <div id="views" hidden><p></p><div class="row"></div><button id="b-side" class="quiet">Add a side or back picture</button></div>
 
   <div class="field big"><label for="size">Size</label><output id="o-size"></output><input id="size" type="range" min="15" max="100" step="1"></div>
   <div class="field" id="f-depth"><label for="depth">Depth</label><output id="o-depth"></output><input id="depth" type="range" min="0.08" max="0.8" step="0.01"></div>

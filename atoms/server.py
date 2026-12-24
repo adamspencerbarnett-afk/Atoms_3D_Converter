@@ -27,7 +27,7 @@ from urllib.parse import unquote, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import director, pictures, solid
+from . import director, pictures, solid, views
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 WORK = solid.HOME / "work"
@@ -36,6 +36,7 @@ MAX_PICTURE, MAX_JSON = 60_000_000, 12_000_000
 ID = re.compile(r"[0-9a-f]{16}")
 CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+GRACE, LOST = 5, 60                         # seconds the app waits after the last tab said goodbye, or just vanished
 jobs: dict[str, dict] = {}
 gpu = threading.Lock()                      # one heavy job at a time
 director_turn = threading.Lock()
@@ -68,7 +69,7 @@ def new_picture(data: bytes) -> dict:
     d = WORK / pid
     d.mkdir(parents=True)
     img.save(d / "picture.png", compress_level=1)
-    (d / "small.jpg").write_bytes(solid.thumb(img))
+    (d / "small.jpg").write_bytes(pictures.thumb(img))
     old = sorted((p for p in WORK.iterdir() if ID.fullmatch(p.name)), key=lambda p: p.stat().st_mtime, reverse=True)
     for p in old[KEEP:]:
         shutil.rmtree(p, ignore_errors=True)
@@ -79,30 +80,36 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
     def tell(step: str, share: float) -> None:
         job.update(step=step, share=round(share, 3))
     try:
-        out = WORK / pid / f"{kind}-{'cut' if cut else 'whole'}.bin"
+        d = WORK / pid
+        file = lambda: d / f"{kind}-{'cut' if cut else 'whole'}-{views.read(d)['version']}.bin"   # noqa: E731
+        out = file()
         if not out.exists():
             tell("Waiting for the graphics card" if gpu.locked() else "Finding the subject", 0.02)
             with gpu:
                 if job.get("dropped"):
                     raise solid.SolidError("Stopped.")
                 solid.fresh()
-                img = Image.open(WORK / pid / "picture.png")
-                img.load()
                 tell("Finding the subject", 0.05)
-                mask = pictures.subject(img, cut or kind == "solid")
+                out = file()                                        # the views this shape is made from
+                if kind == "relief" and not cut:
+                    img = Image.open(d / "picture.png")
+                    seen = {"front": (img, pictures.subject(img, False))}
+                else:
+                    seen = views.cut(d, ("front",) if kind == "relief" else views.SIDES)
+                head = {"views": views.public(d)["sides"]}
                 if kind == "relief":
                     tell("Reading the depth", 0.45)
-                    r = pictures.relief(img, mask)
+                    r = pictures.relief(*seen["front"])
                     tell("Shaping", 0.95)
-                    data = pack({"kind": "relief", "grid": pictures.GRID, "box": r["box"], "facts": pictures.facts(r)},
+                    data = pack({"kind": "relief", "grid": pictures.GRID, "box": r["box"], "facts": pictures.facts(r), **head},
                                 {"height": (r["height"] * 65535).round().astype("<u2"), "mask": r["mask"].astype("u1"),
                                  "light": (r["light"] * 255).round().astype("u1")})
                 else:
                     pictures.release()
-                    s = solid.make(img, mask, tell)
+                    s = solid.make(seen, tell)
                     v = s["light"]
                     facts = {"mean": round(float(v.mean()), 3), "spread": round(float(v.std()), 3), "dark": round(float((v < 0.2).mean()), 3)}
-                    data = pack({"kind": "solid", "extent": s["extent"], "facts": facts},
+                    data = pack({"kind": "solid", "extent": s["extent"], "facts": facts, **head},
                                 {"position": s["position"].astype("<f4"), "index": s["index"].astype("<u4"), "light": (v * 255).round().astype("u1"), "thick": (s["thick"] * 65535).round().astype("<u2")})
             part = out.with_suffix(".part")
             part.write_bytes(data)
@@ -134,9 +141,38 @@ def data_url(text: str) -> bytes | None:
         return None
     try:
         img = Image.open(io.BytesIO(base64.b64decode(text.split(",", 1)[1])), formats=["JPEG"])
-        return solid.thumb(img.convert("RGB"), 900)
+        return pictures.thumb(img.convert("RGB"), 900)
     except Exception:                                               # a broken screenshot is no reason to fail
         return None
+
+
+class Tabs:
+    """Counts the browsers with an open tab: each holds one connection. When the last one is gone, the app has nobody left to serve."""
+    def __init__(self):
+        self.lock, self.open, self.end = threading.Lock(), 0, None      # end: when to stop, if nobody comes back
+
+    def come(self) -> None:
+        with self.lock:
+            self.open, self.end = self.open + 1, None
+
+    def go(self) -> None:
+        with self.lock:
+            self.open -= 1
+            if self.open == 0 and self.end is None:                     # a crash, or a goodbye that is still on its way
+                self.end = time.monotonic() + LOST
+
+    def bye(self) -> None:
+        """A tab says it is closing (a reload does too, and is back within the grace time)."""
+        with self.lock:
+            if self.open <= 1:
+                self.end = time.monotonic() + GRACE
+
+    def over(self) -> bool:
+        with self.lock:
+            return self.end is not None and self.open == 0 and time.monotonic() > self.end
+
+
+tabs = Tabs()
 
 
 class Refused(Exception):
@@ -170,7 +206,8 @@ class Handler(BaseHTTPRequestHandler):
         ours = {f"127.0.0.1:{port}", f"localhost:{port}"}
         if self.headers.get("Host") not in ours:
             raise Refused(403, "Open the app at its own address.")
-        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} or self.headers.get("X-Atoms") != "1"):
+        marked = self.headers.get("X-Atoms") == "1" or self.path == "/api/bye"      # a closing tab cannot send the mark
+        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} or not marked):
             raise Refused(403, "Only the app's own page can do this.")
 
     def body(self, limit: int) -> bytes:
@@ -217,19 +254,40 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.answer(True)
 
+    def hold(self) -> None:
+        """One open tab: an event stream that says nothing and ends when the tab does."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        tabs.come()
+        try:
+            self.connection.settimeout(None)
+            self.wfile.write(b": open\n\n")
+            self.connection.recv(1)                                 # the page never sends more: this returns when it leaves
+        except OSError:
+            pass
+        finally:
+            tabs.go()
+
     def get(self, path: str) -> None:
+        if path == "/api/tab":
+            return self.hold()
         if path == "/api/status":
-            return self.send({"local": director.find_local(), "solid": solid.ready()})
+            return self.send({"local": director.find_local(), "solid": solid.ready(), "views": solid.ready_views()})
         if m := re.fullmatch(r"/api/job/([0-9a-f]{16})", path):
             job = jobs.get(m[1])
             if not job:
                 raise Refused(404, "This job is no longer known.")
             return self.send(job)
-        if m := re.fullmatch(r"/api/shape/([0-9a-f]{16})/((?:relief|solid)-(?:cut|whole)\.bin)", path):
+        if m := re.fullmatch(r"/api/shape/([0-9a-f]{16})/((?:relief|solid)-(?:cut|whole)-\d+\.bin)", path):
             f = WORK / m[1] / m[2]
             if not f.exists():
                 raise Refused(404, "This shape is no longer here.")
             return self.send(f.read_bytes(), "application/octet-stream")
+        if m := re.fullmatch(r"/api/view/([0-9a-f]{16})/(\d)", path):
+            return self.send(views.small(WORK / self.picture_id(m[1]), int(m[2])), "image/jpeg")
         f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
         if not f.is_relative_to(WEB) or not f.is_file():
             raise Refused(404, "Not found.")
@@ -237,8 +295,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send(f.read_bytes(), kind + ("; charset=utf-8" if kind.startswith("text/") else ""), keep="vendor" in f.parts)
 
     def post(self, path: str) -> None:
+        if path == "/api/bye":
+            self.body(MAX_JSON)
+            tabs.bye()
+            return self.send({})
         if path == "/api/picture":
             return self.send(new_picture(self.body(MAX_PICTURE)))
+        if m := re.fullmatch(r"/api/view/([0-9a-f]{16})", path):            # one more side of the same subject
+            return self.send(views.add(WORK / self.picture_id(m[1]), pictures.load(self.body(MAX_PICTURE))))
+        if path == "/api/side":                                              # which side a view shows
+            d = self.json_body()
+            at = d.get("at")
+            return self.send(views.assign(WORK / self.picture_id(d.get("id")), at if type(at) is int else -1, str(d.get("side"))))
         if path == "/api/shape":
             d = self.json_body()
             kind = d.get("kind")
@@ -291,6 +359,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Atoms 3d Converter: a picture to laser dots for crystal")
     ap.add_argument("--port", type=int, default=8353)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--stay", action="store_true", help="keep running after the last tab is closed")
     a = ap.parse_args()
     try:
         server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
@@ -307,7 +376,7 @@ def main() -> None:
     lock = open(WORK / ".lock", "w")                                 # noqa: SIM115 (held while the app runs)
     tidy(lock)                                                      # left over from a crash
     url = f"http://127.0.0.1:{server.server_address[1]}"
-    print(f"Atoms 3d Converter: {url}   (close this window or press Ctrl+C to stop it)", flush=True)
+    print(f"Atoms 3d Converter: {url}   (it stops when you close its last tab, or this window)", flush=True)
     if not a.no_browser:
         webbrowser.open(url)
     def leave(*_):                          # a closed terminal or a shutdown: tidy up like Ctrl+C
@@ -315,6 +384,13 @@ def main() -> None:
     for name in ("SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), leave)
+    def watch():
+        while not tabs.over():
+            time.sleep(0.5)
+        print("The last tab was closed. Goodbye.", flush=True)
+        server.shutdown()
+    if not a.stay:
+        threading.Thread(target=watch, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

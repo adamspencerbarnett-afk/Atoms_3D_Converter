@@ -17,6 +17,8 @@ export const give = (files) => box('readwrite', (s) => s.put({ at: Date.now(), f
 export async function take() {
   const had = await box('readonly', (s) => s.get('now')).catch(() => null);
   if (!had) return [];
+  // copied into memory before the store is emptied: Firefox cannot send a stored picture once its record is gone
+  const files = await Promise.all(had.files.map(async (f) => new File([await f.arrayBuffer()], f.name, { type: f.type })));
   await box('readwrite', (s) => s.clear()).catch(() => {});
-  return Date.now() - had.at < 60000 ? had.files : [];
+  return Date.now() - had.at < 60000 ? files : [];
 }

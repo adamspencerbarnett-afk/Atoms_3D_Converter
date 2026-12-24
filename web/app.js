@@ -396,16 +396,24 @@ async function connect() {
   document.querySelector('[name=kind][value=solid]').parentElement.title = state.status.solid ? '' : 'Not installed. Run ./setup.sh --full3d in the app\'s folder.';
   return true;
 }
-/** Before a picture is converted: on the website, wait until the app on this computer runs. False: the visitor gave up. */
+/** Before a picture is converted: on the website, wait until the app on this computer answers. False: the visitor gave up. */
 async function reach(turn) {
-  if (!SITE || await connect()) return true;
-  const d = $('d-app');
-  if (!d.open) d.showModal();
-  while (d.open && turn === state.turn) {
+  if (!SITE) return true;
+  const d = $('d-app'), wanted = () => turn === state.turn, help = () => { if (wanted() && !d.open) d.showModal(); };
+  const giveUp = () => { if (wanted()) state.turn++; };       // the visitor closed the window
+  d.addEventListener('close', giveUp);
+  const soon = setTimeout(help, 1200);                        // no answer yet: the browser is asking the visitor for permission
+  let there = await connect();
+  clearTimeout(soon);
+  if (!there) help();
+  while (!there && wanted()) {
     await new Promise((r) => setTimeout(r, 1500));
-    if (d.open && turn === state.turn && await connect()) { d.close(); return turn === state.turn; }
+    if (wanted()) there = await connect();
   }
-  return false;
+  d.removeEventListener('close', giveUp);
+  if (!wanted()) return false;
+  if (d.open) d.close();
+  return true;
 }
 $('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; });
 $('b-new').addEventListener('click', () => $('file').click());
@@ -586,5 +594,7 @@ stage.idle = true;
 providers();
 if (SITE) $('how').textContent = 'or drop it anywhere, or paste it. The app on your computer converts it: the picture is not sent to this website.';
 if (!SITE) connect().then((ok) => { if (!ok) toast('The app on this computer is not answering. Start it again.'); });
-else if (stored('linked', false)) connect();                     // asked for before: the browser will not ask again
-take().then((files) => { if (files.length) open(files); });   // chosen on the home page
+take().then((files) => {
+  if (files.length) open(files);                              // chosen on the home page
+  else if (SITE && stored('linked', false)) connect();        // it worked before: have the app's abilities ready
+});

@@ -5,7 +5,8 @@
 //
 // Each dot has a pair [m, c] in `edit` (0-255 for 0-1): it shows when its rank is below m * (its light) + c (tone.js). A stroke keeps the view it was
 // drawn in: eye and directions, its path on the picture plane, how far away the model's near side was. So it can be drawn again on other dots, after
-// a change of size, width, depth or layers. Pure module: the page uses it for the live picture, the engine for the file.
+// a change of size, width, depth, turn or layers. Pure module: the page uses it for the live picture, the engine for the file.
+import { turner } from './shape.js';
 
 /** The near side of the model as a view sees it: for each cell of a grid over the picture plane the distance of its nearest dot, Infinity where there is none.
  *  view: { eye, right, up, fwd }; cell: mm at the middle of the model; all: also the dots that are erased for good (Add dots brings them back). gone: how many of those were left out */
@@ -62,8 +63,12 @@ function boxOf(path, r) {
   for (let k = 0; k < path.length; k += 2) { u0 = Math.min(u0, path[k]); u1 = Math.max(u1, path[k]); v0 = Math.min(v0, path[k + 1]); v1 = Math.max(v1, path[k + 1]); }
   return [u0 - r, u1 + r, v0 - r, v1 + r];
 }
-/** From the frame of the dots now to the frame a stroke was drawn in. frame: { extent, shift } of the placed figure (mm) */
-const scaleOf = (s, now) => s.frame.extent.map((v, i) => v / now.extent[i]);
+/** From the frame of the dots now to the frame a stroke was drawn in. frame: { extent, shift, turn } of the placed figure (mm, degrees); its middle is 0 in both.
+ *  -> [x from x, x from z, y from y, z from x, z from z, x more, z more] */
+function between({ frame }, now) {
+  const [kx, ky, kz] = frame.extent.map((v, i) => v / now.extent[i]), [c, s] = turner(now.turn), [C, S] = turner(frame.turn), more = frame.shift - kz * now.shift;
+  return [C * kx * c + S * kz * s, S * kz * c - C * kx * s, ky, C * kz * s - S * kx * c, S * kx * s + C * kz * c, S * more, C * more];
+}
 
 /**
  * The dots a stroke touches: indices.
@@ -71,11 +76,11 @@ const scaleOf = (s, now) => s.frame.extent.map((v, i) => v / now.extent[i]);
  *      slab: [from, to] instead of `near`: only what a slice shows, frame }
  */
 export function touched(s, path, { count, xyz }, now) {
-  const { view: { eye: [ex, ey, ez], right: R, up: U, fwd: F }, r, near, slack, slab, frame } = s, [kx, ky, kz] = scaleOf(s, now), [lu, hu, lv, hv] = boxOf(path, r), r2 = r * r;
+  const { view: { eye: [ex, ey, ez], right: R, up: U, fwd: F }, r, near, slack, slab } = s, [xx, xz, yy, zx, zz, mx, mz] = between(s, now), [lu, hu, lv, hv] = boxOf(path, r), r2 = r * r;
   const { u0 = 0, v0 = 0, cell = 1, w = 0, h = 0, z: Z, i0 = 0, j0 = 0 } = near ?? {};
   let out = new Uint32Array(1024), n = 0;
   for (let i = 0, e = 0; i < count; i++, e += 3) {
-    const x = xyz[e] * kx - ex, y = xyz[e + 1] * ky - ey, z = (xyz[e + 2] - now.shift) * kz + frame.shift - ez, d = x * F[0] + y * F[1] + z * F[2], a = x * R[0] + y * R[1] + z * R[2];
+    const px = xyz[e], pz = xyz[e + 2], x = px * xx + pz * xz + mx - ex, y = xyz[e + 1] * yy - ey, z = px * zx + pz * zz + mz - ez, d = x * F[0] + y * F[1] + z * F[2], a = x * R[0] + y * R[1] + z * R[2];
     if (d <= 0 || a < lu * d || a > hu * d) continue;
     const b = x * U[0] + y * U[1] + z * U[2];
     if (b < lv * d || b > hv * d) continue;
@@ -108,7 +113,7 @@ export function finish(s, path) {
   return { ...s, path, near: { u0, v0, cell, w: W, h: H, i0, j0, z: out } };
 }
 
-/** One stroke on a set of dots: changes `dots.edit`. now: { extent, shift }. -> what `undo` needs */
+/** One stroke on a set of dots: changes `dots.edit`. now: { extent, shift, turn }. -> what `undo` needs */
 export function draw(dots, stroke, now) {
   const picks = touched(stroke, stroke.path, dots, now), pairs = new Uint8Array(picks.length * 2);
   picks.forEach((i, n) => { pairs[n * 2] = dots.edit[i * 2]; pairs[n * 2 + 1] = dots.edit[i * 2 + 1]; });

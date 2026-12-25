@@ -21,12 +21,12 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 - **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
   **Dot count** past its red line. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
   the file name. Use a spare piece and low power.
-- **Work area:** for example 70 x 70 x 150 for the xTool F2 Ultra UV.
-- **Crystal in the machine:** lying on its back, or standing upright.
-- **Zero point:** the middle of the crystal, or its corner. Use what your laser software uses.
+- **Clear distance to the glass:** how far every dot stays from the walls. No object in the crystal can be moved or pulled closer. The page draws this
+  limit as thin lines in the crystal, and they turn amber when an object reaches it.
+- **Save** keeps these numbers in a small file, **Load** brings them back: one file for each laser, or to take them to another computer.
 
 ## 2. Engrave the test crystal
-1. In **Machine**, choose **Save test crystal**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each.
+1. In **Machine**, choose **Test crystal**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each.
 2. Engrave it in an 80 x 50 x 50 mm block, with the power your maker recommends for inner engraving.
 3. Look at the patches in strong side light. Reject any with cracks, joined-up dots or a yellow haze.
 4. Find the tightest clean patch. In **Machine**, enter the **next wider** gap. If that is below the safe limit, you have to turn
@@ -45,7 +45,8 @@ The patches run from the widest gap to the tightest, so the useful ones are done
 below the safe limit on purpose: use a spare block and stop if it cracks. If no patch is clean, lower the power and try again.
 
 ## 3. Save your picture
-1. Choose the size. The app lays new dots for every size and checks each one.
+1. Enter the **crystal's** width, height and depth as you measured them. Put your objects in and size them: the app lays new dots for every size and
+   checks all of them together.
 2. **Engrave file**, choose the type, **Save file**:
 
 | Type | For |
@@ -61,7 +62,9 @@ below the safe limit on purpose: use a spare block and stop if it cracks. If no 
 Why the files look the way they do: [Files](RESEARCH.md#files).
 
 ## 4. Open it in your laser software
-- Enter the **real size** of your crystal, measured with a caliper.
+- Enter the **real size** of your crystal, measured with a caliper. It must be the size you entered in the app.
+- Lay the crystal **on its back**, with the picture's front up to the laser. The gaps are only safe in this position.
+- The file's zero point is the **middle of the crystal** in all three directions: put it in the middle of the block and move nothing.
 - Set the **refractive index** once: about 1.5 for K9. The file holds true positions in the glass, so do not correct twice.
 - Set the **layer height to 0.04 mm**. All dots lie on layers that far apart.
 - Compare width, depth and height with the setup sheet. If they differ, stop: the file was scaled.
@@ -76,7 +79,7 @@ From xTool's own help ([setup](https://support.xtool.com/article/2708), [file ty
 3. Enter the crystal's measures and place it with the positioning piece.
 4. Import the PLY as a **point cloud**, not as a model to be filled with new dots.
    If it asks about size, choose **Keep Size**.
-5. Keep the engraving inside the middle 70 x 70 mm. For a tall 50 x 80 mm crystal, choose **Stands upright** in the app's **Machine**.
+5. Keep the engraving inside the middle 70 x 70 mm: the machine reaches no farther. In a larger crystal, compare the outside measures on the setup sheet.
 6. Leave the **layer height at 0.04 mm**, where Studio starts. The dots of this app's files lie on those layers.
 
 xTool says its point cloud mode keeps the details while "optimizing data". It does not say how. If the program shows a dot

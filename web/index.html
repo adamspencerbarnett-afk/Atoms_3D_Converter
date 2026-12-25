@@ -12,14 +12,15 @@
 <!-- The crystal -->
 <div id="stage">
   <canvas id="view" tabindex="0" aria-label="The crystal. Drag to turn it, drag with the right button or use the arrow keys to move it, use the wheel to zoom."></canvas>
+  <svg id="box" aria-hidden="true" style="display: none"></svg>
   <svg id="brush" aria-hidden="true" style="display: none"><circle/></svg>
-  <div id="labels" aria-hidden="true"><span id="l-width"></span><span id="l-height"></span><span id="l-depth"></span></div>
+  <div id="labels"><button id="l-width" title="Width of the crystal: click to change it"></button><button id="l-height" title="Height of the crystal: click to change it"></button><button id="l-depth" title="Depth of the crystal: click to change it"></button></div>
 </div>
 
 <header>
   <h1><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 9v14l-12 7L4 23V9z"/><circle cx="16" cy="16" r="2.6"/><circle cx="16" cy="9" r="1.3"/><circle cx="22" cy="19.5" r="1.3"/><circle cx="10" cy="19.5" r="1.3"/></svg>Atoms 3d Converter</h1>
   <div class="right">
-    <button id="b-tries" class="quiet" hidden>Examples</button>
+    <button id="b-examples" class="quiet" hidden>Examples</button>
     <button id="b-new" class="quiet" hidden>Upload image</button>
     <button id="b-machine" class="quiet">Machine</button>
   </div>
@@ -35,7 +36,8 @@
   <p class="hint" id="how">or drop it anywhere, or paste it. JPG, PNG or WebP.</p>
   <div class="tries"><span>Or try one of these:</span>
     <button class="quiet" data-example="portrait"><img src="example/portrait.jpg" alt="">Portrait</button>
-    <button class="quiet" data-example="cat"><img src="example/cat.jpg" alt="">Cat</button></div>
+    <button class="quiet" data-example="cat"><img src="example/cat.jpg" alt="">Cat</button>
+    <button class="quiet" id="start-load">Load a project</button></div>
   <details id="tips"><summary>What picture works best?</summary>
     <ul>
       <li>One clear subject with nothing cut off, on a plain background. The background becomes empty glass.</li>
@@ -61,7 +63,7 @@
     </div>
     <div class="light" id="light" role="group" aria-label="Light under the crystal"></div>
   </div>
-  <p class="hint"><span id="h-view"><span class="mouse">Drag to turn, right-drag to move, wheel to zoom.</span><span class="touch">One finger turns, two fingers move and zoom.</span> The view never changes the file.</span><span id="h-slice" hidden><span><b class="on">White</b>: outer layer. <b class="in">Blue</b>: layers under it.</span><span><label for="cutat">Move the cut</label><input id="cutat" type="range" min="-1" max="1" step="0.01" value="0"></span></span> <button id="b-home" hidden>Whole crystal</button></p>
+  <p class="hint"><span id="h-view"><span class="mouse"></span><span class="touch"></span> </span><span id="h-slice" hidden><span><b class="on">White</b>: outer layer. <b class="in">Blue</b>: layers under it.</span><span><label for="cutat">Move the cut</label><input id="cutat" type="range" min="-1" max="1" step="0.01" value="0"></span></span> <button id="b-home" hidden>Whole crystal</button></p>
 </section>
 
 <!-- What is being worked on -->
@@ -69,6 +71,9 @@
 
 <!-- Controls -->
 <aside id="panel" aria-label="Settings" hidden>
+  <div class="crystal" role="group" aria-label="Size of the crystal, mm"><b>Crystal</b>
+    <span><input id="c-width" type="text" inputmode="decimal" autocomplete="off" aria-label="Width of the crystal, mm" title="Width, left to right"><i>×</i><input id="c-height" type="text" inputmode="decimal" autocomplete="off" aria-label="Height of the crystal, mm" title="Height"><i>×</i><input id="c-depth" type="text" inputmode="decimal" autocomplete="off" aria-label="Depth of the crystal, mm" title="Depth, front to back"> mm</span>
+    <small>Width × height × depth. Click to change.</small><small id="n-crystal" class="warn" role="status" hidden></small></div>
   <p class="what">Changes the engraving. <i class="mark"></i> default</p>
   <div class="kind" role="radiogroup" aria-label="Kind of shape">
     <label><input type="radio" name="kind" value="relief" checked><span>Photo relief</span></label>
@@ -78,13 +83,16 @@
   <!-- The sides of the subject, for full 3D -->
   <div id="views" hidden><p></p><div class="row"></div><button id="b-side" class="quiet">Add a side or back picture</button></div>
 
-  <div class="field big"><label for="size">Size</label><output id="o-size"></output><input id="size" type="range" min="15" max="100" step="1"></div>
+  <div class="field big"><label for="size">Size</label><output id="o-size"></output><input id="size" type="range" min="8" max="100" step="0.5"></div>
   <div class="pair">
     <div class="field" id="f-width" title="Left to right. The middle is the true width"><label for="width">Width</label><output id="o-width"></output><input id="width" type="range" min="-1" max="1" step="0.01"></div>
     <div class="field" id="f-depth" title="Front to back"><label for="depth">Depth</label><output id="o-depth"></output><input id="depth" type="range" min="0.08" max="0.8" step="0.01"></div>
     <div class="field" id="f-deep" title="Front to back. The middle is the true depth" hidden><label for="deep">Depth</label><output id="o-deep"></output><input id="deep" type="range" min="-1" max="1" step="0.01"></div>
   </div>
-  <div class="field row"><label for="block">Crystal, mm</label><select id="block"></select></div>
+  <div class="pair">
+    <div class="field" title="Which way it faces. The round handle on its box does the same"><label for="turn">Turn</label><output id="o-turn"></output><input id="turn" type="range" min="-180" max="180" step="1"></div>
+    <div class="field" title="Nearer to the front of the crystal (+) or farther back (-), mm from its middle"><label for="near">Near/far</label><output id="o-near"></output><input id="near" type="range" min="-20" max="20" step="0.04"></div>
+  </div>
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
   <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="3" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
@@ -97,7 +105,7 @@
 </aside>
 
 <div id="left">
-  <figure id="photo" hidden><img alt="Your picture"></figure>
+  <div id="objects" role="group" aria-label="Objects in the crystal" hidden><button id="b-plus" title="Add another object to this crystal" aria-label="Add another object">+</button></div>
   <p id="note" role="status" hidden></p>
   <section id="tools" role="group" aria-label="Edit dots by hand" hidden>
     <div class="tool" data-tool="erase">
@@ -109,8 +117,8 @@
       <input type="range" min="5" max="100" step="5" value="100" aria-label="Add dots: how many of those that still fit" title="How many of the dots that still fit come in: 100% is as full as the safe gaps allow"><output></output>
     </div>
     <div class="tool ring"><label for="t-size">Circle</label><input id="t-size" type="range" min="0" max="1" step="0.005" title="Width of the circle ( [ and ] )"><output id="o-ring"></output></div>
-    <button id="t-undo" class="quiet" title="Take back the last stroke (Ctrl+Z)" disabled>Undo</button>
-    <button id="t-clear" class="quiet" title="Take back everything drawn by hand. Your settings stay" disabled>Reset</button>
+    <button id="t-undo" class="quiet" title="Take back the last change (Ctrl+Z)" disabled>Undo</button>
+    <button id="t-clear" class="quiet" title="Take back everything drawn by hand on this object. Your settings stay" disabled>Reset</button>
   </section>
   <details id="advanced" hidden>
     <summary>Advanced settings</summary>
@@ -122,6 +130,7 @@
       <div class="field key"><label for="folds">Folds and edges</label><output id="o-folds"></output><input id="folds" type="range" min="0" max="2" step="0.01" aria-describedby="n-folds"><small id="n-folds">Brings out creases and edges from the shape.</small></div>
       <div class="field key"><label for="dark">Dark parts</label><output id="o-dark"></output><input id="dark" type="range" min="-1" max="1" step="0.01" aria-describedby="n-dark"><small id="n-dark">Right: more dots in dark hair and black cloth. Left: clearer glass there.</small></div>
       <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
+      <label class="check" id="f-over" title="Crystal is see-through: without this, an object behind shines through the one in front" hidden><input type="checkbox" id="over"> Fade what stands behind another object</label>
     </div>
   </details>
 </div>
@@ -134,10 +143,29 @@
     <div><dt>To the glass wall</dt><dd id="g-wall"></dd></div>
     <div><dt>Laser dots</dt><dd id="g-count"></dd></div>
   </dl>
+  <div class="files"><button id="p-load" class="quiet" title="Open a project you saved, or laser settings">Load</button><button id="p-save" class="quiet" title="Save the whole crystal as a project, to go on with it later" disabled>Save</button></div>
   <button id="b-save" class="main" disabled>Engrave file</button>
 </footer>
 
-<div id="toast" role="alert" hidden></div>
+<div id="toast" role="alert" popover="manual" hidden></div>
+
+<!-- What the plus button offers -->
+<div id="more" popover aria-label="Add another object">
+  <button id="more-file">Upload image</button>
+  <button data-more="portrait"><img src="example/portrait.jpg" alt="">Portrait</button>
+  <button data-more="cat"><img src="example/cat.jpg" alt="">Cat</button>
+  <button id="more-copy"></button>
+</div>
+<input id="extra" type="file" accept="image/*" multiple hidden>
+<input id="loads" type="file" accept=".atoms,.json" hidden>
+
+<!-- A question -->
+<dialog id="d-ask" aria-labelledby="t-ask">
+  <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+  <h2 id="t-ask"></h2>
+  <p id="ask"></p>
+  <div class="ends" id="answers"></div>
+</dialog>
 
 <!-- Save dialog -->
 <dialog id="d-save" aria-labelledby="t-save">
@@ -171,20 +199,17 @@
 <dialog id="d-machine" aria-labelledby="t-machine">
   <form method="dialog"><button class="x" aria-label="Close">×</button></form>
   <h2 id="t-machine">Machine</h2>
-  <p>Set once for your laser. The app never places dots closer than these gaps.</p>
+  <p>Set once for your laser. Dots never come closer than these gaps, and objects cannot be moved closer to the glass than the clear distance.</p>
   <div class="grid">
     <label for="m-type">Laser</label><select id="m-type"><option value="green">Older: green, 532 nm</option><option value="uv">Newer: UV, 355 nm</option></select>
     <label for="m-xy">Smallest gap across, mm</label><input id="m-xy" type="number" min="0.02" max="0.5" step="0.005">
     <label for="m-z">Smallest gap along the beam, mm</label><input id="m-z" type="number" min="0.02" max="1" step="0.01">
     <label for="m-wall">Clear distance to the glass, mm</label><input id="m-wall" type="number" min="1" max="20" step="0.5">
-    <label for="m-area">Work area, mm (width x depth x height)</label><input id="m-area" type="text" list="areas" placeholder="150 x 150 x 150"><datalist id="areas"><option value="150 x 150 x 150"><option value="70 x 70 x 150">xTool F2 Ultra UV</option></datalist>
-    <label for="m-beam">Crystal in the machine</label><select id="m-beam"><option value="z">Lies on its back</option><option value="y">Stands upright</option></select>
-    <label for="m-origin">Zero point of the file</label><select id="m-origin"><option value="centre">Crystal middle</option><option value="corner">Crystal corner</option></select>
   </div>
   <label class="check"><input type="checkbox" id="m-hold"> Keep the safe limits</label>
   <p id="m-note" class="hint" role="status"></p>
   <p class="hint">Not sure how close your laser can go? Engrave the test crystal once: six patches, <span id="m-gaps"></span>, with 1 to 6 marks below them. Find the tightest clean patch, then enter the next wider gap.</p>
-  <div class="ends"><button id="m-test" class="quiet">Save test crystal</button><button id="m-reset" class="quiet">Reset</button><button id="m-ok" class="main">Done</button></div>
+  <div class="ends"><button id="m-test" class="quiet" title="The file of the test crystal, 80 × 50 × 50 mm">Test crystal</button><button id="m-load" class="quiet" title="Load laser settings from a file">Load</button><button id="m-save" class="quiet" title="Save these laser settings as a file">Save</button></div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>

@@ -42,6 +42,37 @@ export function shapeSize(shape, o) {
   return [(x1 - x0) * k * (o.width ?? 1), (y1 - y0) * k, o.depth];
 }
 
+/** [cosine, sine] of a turn in degrees; exact for the quarters. */
+export function turner(turn = 0) { const a = (turn * Math.PI) / 180; return turn % 90 ? [Math.cos(a), Math.sin(a)] : [Math.round(Math.cos(a)), Math.round(Math.sin(a))]; }
+/** Turns a placed surface round the upright axis. */
+export function turned(mesh, turn) {
+  if (!turn) return mesh;
+  const [c, s] = turner(turn), spin = (from) => { const out = new Float32Array(from.length); for (let i = 0; i < out.length; i += 3) { out[i] = from[i] * c + from[i + 2] * s; out[i + 1] = from[i + 1]; out[i + 2] = from[i + 2] * c - from[i] * s; } return out; };
+  return { ...mesh, position: spin(mesh.position), normal: spin(mesh.normal), turned: true };
+}
+/** The outline seen from above, in the shape's own units, as corners [x, z, ...]: what is needed to know its room at any size and turn (scene.js). */
+export function footprint(shape) {
+  let P;                                                      // the outermost spots of each column are enough
+  if (shape.kind === 'solid') P = shape.position;
+  else {
+    const G = shape.grid, [x0, y0, x1, y1] = shape.box, long = Math.max(x1 - x0, y1 - y0), mid = (x0 + x1) / 2, out = [];
+    for (let i = 0; i < G; i++) {
+      let lo = Infinity, hi = -Infinity;
+      for (let k = i; k < G * G; k += G) if (shape.mask[k]) { const v = shape.height[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (hi >= lo) for (const v of [lo, hi]) out.push(((i + 0.5) / G - mid) / long, 0, v / 65535 - 0.5);
+    }
+    P = out;
+  }
+  const corners = [];
+  for (let k = 0; k < 72; k++) {
+    const a = (k * Math.PI) / 36, c = Math.cos(a), s = Math.sin(a);
+    let best = -Infinity, at = 0;
+    for (let i = 0; i < P.length; i += 3) { const v = P[i] * c + P[i + 2] * s; if (v > best) { best = v; at = i; } }
+    corners.push(P[at], P[at + 2]);
+  }
+  return Float32Array.from(corners);
+}
+
 function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
   const G = shape.grid, [x0, y0, x1, y1] = shape.box;
   const px = size / (Math.max(x1 - x0, y1 - y0) * G);         // mm per grid step

@@ -319,6 +319,47 @@ def test_a_new_wish_stops_a_long_job(app, monkeypatch):
     assert app("GET", job["shape"])[1][:4] == b"ATOM"
 
 
+def test_a_long_job_goes_on_for_another_object_in_the_crystal(app, monkeypatch):
+    go, runs = threading.Event(), []
+
+    def slow(seen, tell):
+        runs.append(1)
+        for _ in range(100):
+            if solid._dropped.is_set():
+                raise solid.SolidError("Stopped.")
+            if go.wait(0.05):
+                raise solid.SolidError("Finished by itself.")
+    monkeypatch.setattr(solid, "make", slow)
+    monkeypatch.setattr(pictures, "subject", lambda img, cut=True: np.ones((img.height, img.width), np.float32))
+    monkeypatch.setattr(pictures, "_near", lambda pic, res=0: np.asarray(pic.convert("L"), np.float32))
+    first, second = (json.loads(app("POST", "/api/picture", png())[1])["id"] for _ in range(2))
+    ask = lambda pid, kind, keep: json.loads(app("POST", "/api/shape", json.dumps({"id": pid, "kind": kind, "keep": keep}))[1])["job"]   # noqa: E731
+    state = lambda j: json.loads(app("GET", f"/api/job/{j}")[1])   # noqa: E731
+
+    def end(j):
+        for _ in range(100):
+            if state(j)["state"] != "running":
+                return state(j)
+            time.sleep(0.05)
+        raise AssertionError("still running")
+    long = ask(first, "solid", [])
+    while not runs:
+        time.sleep(0.02)
+    waits = ask(second, "solid", [first])                    # another object of the same crystal: the first one goes on, this one waits
+    time.sleep(0.2)
+    assert state(long)["state"] == state(waits)["state"] == "running" and len(runs) == 1
+    other = ask(second, "relief", [first])                   # a new wish for the waiting one stops only that
+    go.set()
+    assert end(long)["error"] == "Finished by itself." and end(waits)["error"] == "Stopped." and end(other)["state"] == "done"
+    assert len(runs) == 1
+    go.clear()
+    again = ask(first, "solid", [second])
+    while len(runs) < 2:
+        time.sleep(0.02)
+    ask(second, "relief", [])                                # a new crystal without the first picture
+    assert end(again)["error"] == "Stopped."
+
+
 def test_the_bar_follows_the_engine():
     assert solid.progress("loading")[0] == "Reading the picture"
     bars = lambda *n: "".join(f"\r {k}/{t} [00:01<00:02, 1s/it]" for i, t in n for k in range(i + 1))   # noqa: E731, as in its log

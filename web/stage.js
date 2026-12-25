@@ -9,6 +9,7 @@ import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloo
 import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
 import { GLSL, toneUniforms } from './engine/tone.js';
 import { untouched } from './engine/edit.js';
+import { turner } from './engine/shape.js';
 
 const LASER = new THREE.Color(0x4dff2e);
 const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
@@ -32,7 +33,7 @@ export class Stage {
     // left button or one finger turns; right button or two fingers move what is in the middle; the wheel zooms; double-click shows it all
     this.controls.zoomToCursor = true;
     this.controls.listenToKeyEvents(canvas);                  // the arrow keys move too
-    this.controls.addEventListener('start', () => { this.touched = performance.now(); this.homing = false; });
+    this.controls.addEventListener('start', () => { this.homing = false; });
     canvas.addEventListener('dblclick', () => this.home());
 
     this.tint = { value: new THREE.Color(0xffc88a) };          // the light base: its colour and strength, shared by all it falls on
@@ -46,13 +47,16 @@ export class Stage {
     this.block.add(this.back, this.glass);
     this.scene.add(this.block);
 
-    this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, dark: { value: 0 }, cloth: { value: 0 }, folds: { value: 0 }, fill: { value: 1 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
-      slice: { value: 0 }, cut: { value: 0 }, gaze: { value: new THREE.Vector3(0, 0, -1) }, solid: { value: 0 }, near: { value: null }, veil: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) }, tall: { value: 80 }, tint: this.tint, power: this.power,
-      px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
+    // shared by all objects; what each has for itself: Cloud
+    this.uniforms = { slice: { value: 0 }, cut: { value: 0 }, gaze: { value: new THREE.Vector3(0, 0, -1) }, solid: { value: 0 }, near: { value: null }, veil: { value: null }, planes: { value: new THREE.Vector2(1, 4000) },
+      tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: 0.075 }, laser: { value: LASER }, upto: { value: 1e6 } };
+    this.clouds = new Map();
+    this.covers = new THREE.Scene();
+    this.hazes = new THREE.Scene();
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
         attribute vec3 n; attribute vec2 mark, edit; attribute float lum, rank, hid;
-        uniform float px, spot, reveal, solid, slack, wide, tall; uniform vec2 span, planes; uniform highp sampler2D near;
+        uniform float px, spot, upto, fresh, solid, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
           float z = planes.x * planes.y / (planes.y - texture2D(near, at).x * (planes.y - planes.x));
@@ -62,26 +66,25 @@ export class Stage {
           vec2 r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
           return 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
         }
-        bool there(float level) { return shows(rank, density(lum, n, hid, mark), edit) && position.z <= level + 0.001; }`;
-    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-      uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+        bool there(vec4 at) { return shows(rank, density(lum, n, hid, mark), edit, hid) && at.z <= max(upto, 1e6 * (1.0 - fresh)) + 0.001; }`;      // an object that is new is engraved from the back to the front
+    this.paints = {};
+    this.paints.points = { transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
         attribute float inner; uniform highp sampler2D veil; uniform float power, slice, cut; uniform vec3 gaze; varying float a, hot, soft, lit, under;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec4 real = modelMatrix * vec4(position, 1.0), mv = viewMatrix * real;
           gl_Position = projectionMatrix * mv;
-          float level = mix(span.x, span.y, reveal);               // the laser works from the back to the front
-          bool on = there(level);
+          bool on = there(real);
           vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
           float through = solid > 0.5 ? 0.0 : exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
           float seen = on ? mix(1.0, through, behind(mv, at)) : 0.0;
           under = slice * inner;
-          if (slice > 0.5 && on) seen = abs(dot((modelMatrix * vec4(position, 1.0)).xyz, gaze) - cut) < ${(SLICE / 2).toFixed(2)} ? 1.0 : 0.01;      // the rest only hints at the figure
+          if (slice > 0.5 && on) seen = abs(dot(real.xyz, gaze) - cut) < ${(SLICE / 2).toFixed(2)} ? 1.0 : 0.01;      // the rest only hints at the figure
           float d = spot * px / -mv.z, size = max(d, 2.6);          // real size on screen; smaller ones melt together as they do for the eye
           soft = smoothstep(4.0, 2.6, size);
-          hot = reveal < 1.0 ? smoothstep(1.6, 0.0, level - position.z) : 0.0;
+          hot = fresh * smoothstep(1.6, 0.0, upto - real.z);
           a = seen * (d * d) / (size * size);                      // a dot drawn larger is drawn fainter: zoom keeps the brightness
-          lit = 0.16 + power * (0.62 + 0.75 * exp(-3.0 * clamp(position.y / tall + 0.5, 0.0, 1.0)));   // room light, and the base from below
+          lit = 0.16 + power * (0.62 + 0.75 * exp(-3.0 * clamp(real.y / tall + 0.5, 0.0, 1.0)));   // room light, and the base from below
           gl_PointSize = size;
           if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
@@ -93,39 +96,33 @@ export class Stage {
           vec3 white = mix(vec3(0.86, 0.95, 1.0), mix(tint, vec3(1.0), 0.3), clamp(power * 4.0, 0.0, 1.0));
           vec3 plain = mix(vec3(4.5), vec3(0.35, 2.2, 6.0), under);      // in a slice: white on the surface, blue under it, whatever the light
           gl_FragColor = vec4(mix(mix(white * lit, laser * 2.2, hot) * glow, plain, slice), a * s);
-        }` }));
-    this.points.frustumCulled = false;
-    this.points.renderOrder = 2;
-    this.block.add(this.points);
+        }` };
 
-    // Two small pictures made before each frame. depths: every dot as a disc, so where the near side of the figure is.
-    // veils: how thick the near side is with dots. A dense side hides what is behind it, a thin one lets it through.
+    // Two small pictures made before each frame. depths: every dot as a disc, so where the near sides of the objects are.
+    // veils: how thick a near side is with dots. A dense side hides what is behind it, a thin one lets it through.
     const disc = 'if (length(gl_PointCoord - 0.5) > 0.5) discard;';
-    this.cover = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
-      uniforms: this.uniforms, colorWrite: false,
+    this.paints.cover = { colorWrite: false,
       vertexShader: /* glsl */ `
-        attribute vec2 edit; uniform float px, wide, reveal; uniform vec2 span;
+        attribute vec2 edit; attribute float hid; uniform float px, wide, upto, fresh;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = position.z <= mix(span.x, span.y, reveal) + 0.001 && edit.x + edit.y > 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+          vec4 real = modelMatrix * vec4(position, 1.0), mv = viewMatrix * real;
+          gl_Position = real.z <= max(upto, 1e6 * (1.0 - fresh)) + 0.001 && edit.x + edit.y > 0.001 && hid < 3.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
           gl_PointSize = max(1.0, 0.5 * wide * px / -mv.z);       // these pictures are half the size
         }`,
-      fragmentShader: `void main() { ${disc} gl_FragColor = vec4(1.0); }` }));
-    this.haze = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
-      uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      fragmentShader: `void main() { ${disc} gl_FragColor = vec4(1.0); }` };
+    this.paints.haze = { transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
       vertexShader: /* glsl */ `${dot}
         varying float t;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec4 real = modelMatrix * vec4(position, 1.0), mv = viewMatrix * real;
           gl_Position = projectionMatrix * mv;
-          float on = there(mix(span.x, span.y, reveal)) ? 1.0 - behind(mv, gl_Position.xy / gl_Position.w * 0.5 + 0.5) : 0.0;
+          float on = there(real) ? 1.0 - behind(mv, gl_Position.xy / gl_Position.w * 0.5 + 0.5) : 0.0;
           float d = 0.5 * spot * px / -mv.z;
           gl_PointSize = max(2.0, 2.0 * 0.5 * wide * px / -mv.z);
           t = ${VEIL.toFixed(2)} * on * (d * d) / (gl_PointSize * gl_PointSize);
           if (on < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
-      fragmentShader: `varying float t; void main() { ${disc} gl_FragColor = vec4(t); }` }));
-    this.cover.frustumCulled = this.haze.frustumCulled = false;
+      fragmentShader: `varying float t; void main() { ${disc} gl_FragColor = vec4(t); }` };
     this.depths = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
     this.veils = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.uniforms.near.value = this.depths.depthTexture;
@@ -134,6 +131,9 @@ export class Stage {
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: LASER, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
     this.sheet.renderOrder = 5;
     this.block.add(this.sheet);
+    this.room = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0x8fb3aa, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+    this.room.renderOrder = 4;
+    this.block.add(this.room);
     this.plinth = plinth(this.tint, this.power);
     this.scene.add(this.plinth);
 
@@ -172,30 +172,31 @@ export class Stage {
     this.uniforms.tall.value = this.shine.tall.value = h;
   }
 
-  /** Dots from the engine. `play`: run the engraving, back to front. */
-  setDots(dots, play) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(dots.xyz, 3));
-    g.setAttribute('n', new THREE.BufferAttribute(dots.normal, 3, true));
-    g.setAttribute('lum', new THREE.BufferAttribute(dots.lum, 1, true));
-    g.setAttribute('rank', new THREE.BufferAttribute(dots.rank, 1));
-    g.setAttribute('mark', new THREE.BufferAttribute(dots.mark ?? new Int8Array(dots.rank.length * 2), 2, true));
-    g.setAttribute('inner', new THREE.BufferAttribute(dots.inner ?? new Uint8Array(dots.rank.length), 1));
-    g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
-    g.setAttribute('edit', new THREE.BufferAttribute(dots.edit ??= untouched(dots.rank.length), 2, true));
-    this.dots = dots;
-    this.points.geometry.dispose();
-    this.points.geometry = this.cover.geometry = this.haze.geometry = g;
-    this.stretch(1, 1, 1);
-    g.computeBoundingBox();
-    this.uniforms.span.value.set(g.boundingBox.min.z - 0.5, g.boundingBox.max.z + 0.5);
-    if (play && !calm) { this.uniforms.reveal.value = 0; this.playing = true; } else if (!this.playing) this.uniforms.reveal.value = 1;
-    this.scanning = false;
+  /** The dots of one object. The home page and the start page have only one: 0. */
+  cloud(id = 0) {
+    let c = this.clouds.get(id);
+    if (!c) this.clouds.set(id, c = new Cloud(this));
+    return c;
   }
-
-  /** What was changed by hand (engine/edit.js): shown at once, without new dots. */
-  setEdit(edit) { this.dots.edit.set(edit); this.edited(); }
-  edited() { this.points.geometry.attributes.edit.needsUpdate = true; }
+  /** Takes objects out of the crystal: all but these. */
+  only(ids) { for (const [id, c] of this.clouds) if (!ids.includes(id)) { c.leave(); this.clouds.delete(id); } }
+  setDots(dots, play) { this.cloud().setDots(dots); if (play) this.play([0]); }
+  setTone(tone) { this.cloud().setTone(tone); }
+  /** Runs the engraving of these objects, back to front. */
+  play(ids) {
+    this.scanning = false;
+    if (calm) return;
+    for (const [id, c] of this.clouds) c.uniforms.fresh.value = ids.includes(id) ? 1 : 0;
+    const boxes = ids.map((id) => this.clouds.get(id).box);
+    this.playing = { from: Math.min(...boxes.map((b) => b.min.z)) - 0.5, to: Math.max(...boxes.map((b) => b.max.z)) + 0.5, share: 0 };
+    this.uniforms.upto.value = this.playing.from;
+  }
+  /** The part of the block that objects may use, as faint lines: { min, max } or null; touched: an object is held back by it. */
+  setRoom(room, touched = false) {
+    if (room) for (const [k, a] of ['x', 'y', 'z'].entries()) { this.room.scale[a] = room.max[k] - room.min[k]; this.room.position[a] = (room.max[k] + room.min[k]) / 2; }
+    this.roomLight = room ? (touched ? 0.75 : 0.22) : 0;
+    this.room.material.color.set(touched ? 0xffb43a : 0x8fb3aa);
+  }
 
   /** The present view, for the brush. In a slice also which distances from the eye the cut shows. */
   sight() {
@@ -209,25 +210,47 @@ export class Stage {
   }
   /** Where on the page the view is centred. */
   middle() { const box = this.canvas.getBoundingClientRect(), v = this.way.copy(this.controls.target).project(this.camera); return [box.left + ((v.x + 1) / 2) * box.width, box.top + ((1 - v.y) / 2) * box.height]; }
+  /** Where a place in the block (mm) is on the page: [x, y], from the canvas's corner. */
+  screen(p) { const v = this.way.set(...p).project(this.camera); return [((v.x + 1) / 2) * this.view2.w, ((1 - v.y) / 2) * this.view2.h]; }
+  /** What the eye sees at a spot of the page: a line { from, way }. */
+  ray(x, y) { const [u, v] = this.spotAt(x, y), { view: { eye, right: R, up: U, fwd: F } } = this.sight(); return { from: eye, way: F.map((f, k) => f + u * R[k] + v * U[k]) }; }
+  /** The object under a spot of the page, the nearest one if there are several: its id, or null. */
+  hit(x, y, reach = 9) {
+    const box = this.canvas.getBoundingClientRect(), { w, h } = this.view2, M = new THREE.Matrix4(), X = x - box.left, Y = y - box.top;
+    let best = null, near = Infinity;
+    for (const [id, c] of this.clouds) {
+      if (!c.dots) continue;
+      const m = M.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(c.points.matrix).elements, { xyz, count, edit, hidden } = c.dots, step = Math.max(1, Math.floor(count / 60000));
+      const [a, b] = [w / 2, h / 2];
+      let far = Infinity;
+      for (let i = 0; i < count; i += step) {
+        if (edit[i * 2] + edit[i * 2 + 1] === 0 || hidden[i] > 3) continue;
+        const px = xyz[i * 3], py = xyz[i * 3 + 1], pz = xyz[i * 3 + 2], d = m[3] * px + m[7] * py + m[11] * pz + m[15];
+        if (d <= 0 || d >= far) continue;
+        const u = a + (a * (m[0] * px + m[4] * py + m[8] * pz + m[12])) / d - X, v = b - (b * (m[1] * px + m[5] * py + m[9] * pz + m[13])) / d - Y;
+        if (u * u + v * v < reach * reach) far = d;
+      }
+      if (far < near) { near = far; best = id; }
+    }
+    return best;
+  }
+  /** Do the left button and one finger turn the crystal? Otherwise they are the brush's or the box's. */
+  lead(turns) { Object.assign(this.controls, { touches: { ONE: turns ? THREE.TOUCH.ROTATE : null, TWO: THREE.TOUCH.DOLLY_PAN } }).mouseButtons.LEFT = turns ? THREE.MOUSE.ROTATE : null; }
   /** Page pixels for one unit of that plane. */
   get scale() { return this.view2.h / (2 * Math.tan((this.camera.fov * Math.PI) / 360)); }
   /** The view stands still while a stroke is drawn. */
   freeze(on) { this.still = on; this.controls.enableZoom = !on; }
 
-  /** While a slider moves: the last dots simply stretched on screen. The real ones follow on release. */
-  stretch(x, y, z) { for (const p of [this.points, this.cover, this.haze]) p.scale.set(x, y, z); }
-
   /**
    * `way`: 'glass', where a near side full of dots hides most of the far side; 'solid': nothing of the far side shows; 'slice': only a thin
    * cut, square to the eye, with the dots under the surface in another colour; `cutAt` moves it.
-   * `wide`: a disc (mm) that closes the gaps between dots; `slack`: how deep (mm) the near side is with its layers of dots.
+   * `wide`, `slack`: Cloud.setSkin, for a page with one object.
    */
-  setLook(way, wide = 0.5, slack = 2.6) {
+  setLook(way, wide, slack) {
     this.uniforms.solid.value = way === 'solid' ? 1 : 0;
     this.uniforms.slice.value = way === 'slice' ? 1 : 0;
     this.power.value = this.base * (way === 'slice' ? 0.12 : 1);      // a slice is read best in the dark
-    this.uniforms.wide.value = wide;
-    this.uniforms.slack.value = slack;
+    if (wide) this.cloud().setSkin(wide, slack);
   }
 
   /** Where the slice is: -1 the side of the figure nearest to the eye, 0 its middle, 1 its far side. */
@@ -238,13 +261,6 @@ export class Stage {
     this.tint.value.set(color);
     this.base = power;
     this.power.value = power * (this.uniforms.slice.value ? 0.12 : 1);
-  }
-
-  setTone(tone) {
-    // the eye adapts to a denser cloud; more dots than usual in the same place cover each other, so the light grows more slowly than their number
-    this.uniforms.glow.value = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8) * Math.pow(tone.dense || 1, -0.6);
-    const u = toneUniforms(tone);
-    for (const [k, v] of Object.entries(u)) if (k === 'lamp') this.uniforms.lamp.value.fromArray(v); else this.uniforms[k].value = v;
   }
 
   /** The laser sheet sweeping the block while the shape is being made. */
@@ -325,23 +341,28 @@ export class Stage {
     const u = this.uniforms;
     let sheet = 0;
     if (this.playing) {
-      u.reveal.value = Math.min(1, u.reveal.value + dt / 1.9);
-      sheet = Math.min(1, (1 - u.reveal.value) * 6) * 0.07;
-      this.sheet.position.z = u.span.value.x + (u.span.value.y - u.span.value.x) * u.reveal.value;
-      if (u.reveal.value >= 1) this.playing = false;
+      const p = this.playing;
+      p.share = Math.min(1, p.share + dt / 1.9);
+      sheet = Math.min(1, (1 - p.share) * 6) * 0.07;
+      this.sheet.position.z = u.upto.value = p.from + (p.to - p.from) * p.share;
+      if (p.share >= 1) { this.playing = null; for (const c of this.clouds.values()) c.uniforms.fresh.value = 0; }
     } else if (this.scanning) {
       sheet = 0.09;
       this.sheet.position.z = Math.sin(t / 700) * this.size[2] * 0.45;
     }
     this.sheet.material.opacity += (sheet - this.sheet.material.opacity) * Math.min(1, dt * 10);
-    this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
+    this.room.material.opacity += ((this.roomLight ?? 0) - this.room.material.opacity) * Math.min(1, dt * 12);
+    this.room.visible = this.room.material.opacity > 0.005;
+    this.controls.autoRotate = !calm && Boolean(this.idle);
     if (!this.still) { this.controls.update(); this.hold(dt); }
     this.camera.getWorldDirection(u.gaze.value);
-    const box = this.points.geometry.boundingBox, g = u.gaze.value;
-    if (box) u.cut.value = box.getCenter(this.mid ??= new THREE.Vector3()).dot(g) + ((this.share ?? 0) / 2) * box.getSize(this.big ??= new THREE.Vector3()).dot(this.way.set(Math.abs(g.x), Math.abs(g.y), Math.abs(g.z)));
+    const box = (this.all ??= new THREE.Box3()).makeEmpty(), g = u.gaze.value;
+    for (const c of this.clouds.values()) if (c.box) box.union(c.box);
+    if (!box.isEmpty()) u.cut.value = box.getCenter(this.mid ??= new THREE.Vector3()).dot(g) + ((this.share ?? 0) / 2) * box.getSize(this.big ??= new THREE.Vector3()).dot(this.way.set(Math.abs(g.x), Math.abs(g.y), Math.abs(g.z)));
     this.look();
     this.composer.render();
     this.place();
+    this.drawn?.();
   }
 
   /** What the camera looks at stays inside the crystal; `home` brings it back to the middle. */
@@ -359,13 +380,13 @@ export class Stage {
     this.camera.updateMatrixWorld();
   }
 
-  /** Where the figure's near side is, and how thick it is with dots, seen from the camera. */
+  /** Where the objects' near sides are, and how thick it is with dots, seen from the camera. */
   look() {
     const r = this.renderer;
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.depths);
-    r.render(this.cover, this.camera);
-    if (!this.uniforms.solid.value) { r.setRenderTarget(this.veils); r.render(this.haze, this.camera); }
+    r.render(this.covers, this.camera);
+    if (!this.uniforms.solid.value) { r.setRenderTarget(this.veils); r.render(this.hazes, this.camera); }
     r.setRenderTarget(null);
   }
 
@@ -381,6 +402,60 @@ export class Stage {
       this.labels[k].style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
       this.labels[k].style.visibility = x > l && x < wide - r && y > t && y < high - b ? '' : 'hidden';   // zoomed in: not under the controls
     }
+  }
+}
+
+/** The dots of one object: what glows, and what tells how much of the rest it hides (`cover`, `haze`). They stand around its own middle; `pose` puts them in the block. */
+class Cloud {
+  constructor(stage) {
+    const own = { lamp: new THREE.Vector3(0, 0, 1), sculpt: 0.3, gain: 1, lift: 0, dark: 0, cloth: 0, folds: 0, fill: 1, level: 1, curve: 1.5, limb: 0, rear: 0, over: 0, glow: 1.9, wide: 0.5, slack: 1, fresh: 0 };
+    this.uniforms = { ...stage.uniforms, ...Object.fromEntries(Object.entries(own).map(([k, value]) => [k, { value }])) };
+    this.matrix = new THREE.Matrix4();
+    Object.assign(this, { laid: 0, glow: 1.9, crowd: 1 });
+    for (const [name, to] of [['points', stage.block], ['cover', stage.covers], ['haze', stage.hazes]]) {
+      const p = this[name] = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.uniforms, ...stage.paints[name] }));
+      p.frustumCulled = p.matrixAutoUpdate = p.visible = false;
+      p.renderOrder = 2;
+      to.add(p);
+    }
+  }
+  each(act) { for (const p of [this.points, this.cover, this.haze]) act(p); }
+  leave() { this.points.geometry.dispose(); this.each((p) => { p.removeFromParent(); p.material.dispose(); }); }
+
+  /** dots: { count?, xyz, normal, lum, rank, mark?, inner?, hidden?, edit? }; turn: how it was turned when they were laid, degrees */
+  setDots(dots, turn = 0) {
+    const g = new THREE.BufferGeometry(), n = dots.count ??= dots.rank.length, put = (name, list, each, share) => g.setAttribute(name, new THREE.BufferAttribute(list, each, share));
+    put('position', dots.xyz, 3); put('n', dots.normal, 3, true); put('lum', dots.lum, 1, true); put('rank', dots.rank, 1);
+    put('mark', dots.mark ?? new Int8Array(n * 2), 2, true); put('inner', dots.inner ?? new Uint8Array(n), 1);
+    put('hid', dots.hidden ??= new Uint8Array(n), 1); put('edit', dots.edit ??= untouched(n), 2, true);
+    this.dots = dots;
+    this.laid = turn;
+    this.points.geometry.dispose();
+    this.each((p) => { p.geometry = g; p.visible = true; });
+    g.computeBoundingBox();
+    this.pose([0, 0, 0], turn);
+  }
+  /** What became of the dots among the other objects (engine/scene.js), and what was changed by hand (engine/edit.js): shown at once, without new dots. */
+  setState(hidden) { this.dots.hidden.set(hidden); this.points.geometry.attributes.hid.needsUpdate = true; }
+  setEdit(edit) { this.dots.edit.set(edit); this.edited(); }
+  edited() { this.points.geometry.attributes.edit.needsUpdate = true; }
+
+  /** Its place and turn. grow: how much wider, taller and deeper it is than when its dots were laid. While something moves the last dots are simply stretched; the real ones follow. */
+  pose(at, turn = 0, grow = [1, 1, 1]) {
+    const m = this.matrix, spin = new THREE.Matrix4(), ry = (deg) => { const [c, s] = turner(deg); return spin.set(c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1); };
+    m.makeTranslation(...at).multiply(ry(turn)).scale(new THREE.Vector3(...grow)).multiply(ry(-this.laid));
+    this.each((p) => { p.matrix.copy(m); p.matrixWorldNeedsUpdate = true; });
+    this.crowd = Math.min(1.5, grow[0] * grow[1]);            // squeezed together, the same dots would shine brighter
+    this.uniforms.glow.value = this.glow * this.crowd;
+    this.box = this.points.geometry.boundingBox?.clone().applyMatrix4(m);
+  }
+  /** wide: a disc (mm) that closes the gaps between dots; slack: how deep (mm) the near side is with its layers of dots. */
+  setSkin(wide = 0.5, slack = 2.6) { this.uniforms.wide.value = wide; this.uniforms.slack.value = slack; }
+  setTone(tone) {
+    // the eye adapts to a denser cloud; more dots than usual in the same place cover each other, so the light grows more slowly than their number
+    this.glow = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8) * Math.pow(tone.dense || 1, -0.6);
+    this.uniforms.glow.value = this.glow * this.crowd;
+    for (const [k, v] of Object.entries(toneUniforms(tone))) if (k === 'lamp') this.uniforms.lamp.value.fromArray(v); else this.uniforms[k].value = v;
   }
 }
 

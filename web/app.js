@@ -1,11 +1,14 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// The page: one state object, the controls that change it, and the three things that answer: the engine (dots), the stage
-// (picture) and the server (shapes).
+// The page: the crystal and the objects in it (`state`), the controls that change them, and the three things that answer: the engine (dots), the stage
+// (picture) and the server (shapes). `me` is the object that is chosen: the settings on the page are its own.
 import { Stage } from './stage.js';
 import { lightControls } from './light.js';
-import { Brush } from './brush.js';
-import { MACHINE, SAFE, DOTS, PLANE, safeFor, held as keep, past, pressed, budgetFor, fillFor, LAYERS, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
-import { shapeSize, loadShape } from './engine/shape.js';
+import { Brush, from as strokesFrom } from './brush.js';
+import { Box } from './box.js';
+import { MACHINE, SAFE, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
+import { loadShape } from './engine/shape.js';
+import { safeRoom, roomOf, seat, largestIn, dims, pulled, freeSpot, RANGE } from './engine/scene.js';
+import { pack, unpack } from './project.js';
 import { PROMPTS, USES } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
 import { take } from './handoff.js';
@@ -26,13 +29,23 @@ function holdOn() {
 }
 if (!SITE) holdOn();
 
+
 const $ = (id) => document.getElementById(id);
-// `layers`: null = the usual skin for this kind of shape. `brightness` evens out dark and light pictures; it is set once, from the picture, and has no control of its own.
-const START = { size: 50, depth: 0.38, width: 1, deep: 1, block: 'auto', dots: DOTS.start, contrast: 1, sculpt: 1, light: [-0.4, 0.5], layers: null, texture: 0.5, folds: 0.5, dark: 0, brightness: 0 };
-const state = {
-  id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, check: null, edits: [], lit: 0,      // edits: the strokes of Erase and Add dots, oldest first
-  set: { ...START }, start: { ...START }, machine: known(stored('machine', {})), status: { solid: false }, turn: 0,
-};
+// `at`: its middle, mm from the middle of the crystal. `layers`: null = the usual skin for this kind of shape. `brightness` evens out dark and light pictures; it is set once, from the
+// picture, and has no control of its own.
+const START = { size: 40, depth: 0.38, width: 1, deep: 1, turn: 0, at: [0, 0, 0], dots: DOTS.start, contrast: 1, sculpt: 1, light: [-0.4, 0.5], layers: null, texture: 0.5, folds: 0.5, dark: 0, brightness: 0, rear: false };
+const MOST = 12;                                              // objects in one crystal
+const same = (s) => ({ ...s, light: [...s.light], at: [...s.at] });      // a copy of settings
+let ids = 0, keys = 0;
+/**
+ * One object. source: the server's name for its picture (null: a finished shape, nothing to build from); photo: Blob; shape: what the engine knows about it, { key, kind, ... }; bytes: the
+ * same as a file, for projects; edits: the strokes of Erase and Add dots, oldest first; want: the size asked for, which it takes again when there is room; auto: it follows the size of the
+ * crystal; share: how much of the largest size it starts with; plan, frame, laid, no: about the dots on the stage
+ */
+const object = (o) => ({ id: ++ids, source: null, name: 'crystal', photo: null, kind: 'relief', cut: true, shape: null, bytes: null, views: [], edits: [], note: '', building: false, turn: 0, want: 0, auto: false, share: 0.95, max: 100,
+  set: same(START), start: same(START), plan: null, frame: null, laid: null, no: null, lit: 0, behind: 0, out: 0, ...o });
+const state = { block: [...CRYSTAL.start], objects: [], over: true, machine: known(stored('machine', {})), status: { solid: false }, check: null, good: false, turn: 0 };      // over: fade what stands behind another object
+let me = object({});                                          // before the first picture: nobody, with the usual settings
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
 document.body.classList.add('empty');
 
@@ -42,7 +55,14 @@ function store(key, v) { try { localStorage.setItem('atoms.' + key, JSON.stringi
 const mm = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 const blockName = (b) => b.map(mm).join(' × ') + ' mm';
 let toastTimer;
-function toast(text, good = false) { $('toast').textContent = text; $('toast').classList.toggle('good', good); $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 9000); }
+function toast(text, good = false) {
+  const e = $('toast');
+  e.textContent = text; e.classList.toggle('good', good); e.hidden = false;
+  e.hidePopover?.(); e.showPopover?.();                       // above an open window too
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(quiet, 9000);
+}
+function quiet() { $('toast').hidePopover?.(); $('toast').hidden = true; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** The bar that says what is being worked on and how far it is. '' puts it away. */
 let card = 0, cardSince = 0;
@@ -72,7 +92,19 @@ async function api(path, body, raw) {
   return r;
 }
 
-// ------------------------------------------------------------------------------------------------ the engine
+/** A question with buttons: [[text, answer], ...], the first one the likely one. null: closed without an answer. */
+function ask(title, text, answers) {
+  const d = $('d-ask');
+  $('t-ask').textContent = title;
+  $('ask').textContent = text;
+  return new Promise((yes) => {
+    let answer = null;
+    $('answers').replaceChildren(...answers.map(([name, value], i) => { const b = document.createElement('button'); b.textContent = name; b.className = i ? 'quiet' : 'main'; b.addEventListener('click', () => { answer = value; d.close(); }); return b; }).reverse());
+    d.addEventListener('close', () => yes(answer), { once: true });
+    d.showModal();
+  });
+}
+
 const worker = new Worker('engine/worker.js', { type: 'module' });
 const waiting = new Map();
 let calls = 0;
@@ -89,86 +121,110 @@ function engine(job, data = {}, tell, move = []) {
   return new Promise((yes, no) => { waiting.set(id, { yes, no, tell }); worker.postMessage({ id, job, ...data }, move); });
 }
 
-const depthMm = () => state.set.size * state.set.depth;
-// What asks for new dots. The dot count does so only past the safe mark, or when a large figure has more room than the dots laid so far (`need`).
-const PLACED = ['size', 'depth', 'width', 'deep', 'block'];
-const layersOf = (s) => s.layers ?? LAYERS[state.kind];
-const placed = (s) => JSON.stringify(PLACED.map((k) => s[k]));
-const wishOf = (s, need = Infinity) => JSON.stringify([placed(s), layersOf(s), { ...pressed(state.machine, s.dots), free: 0 }, Math.min(need, budgetFor(s.dots))]);
-const shaped = () => wishOf(state.set, state.plan?.need);
-const form = () => ({ size: state.set.size, depth: depthMm(), width: state.set.width, deep: state.set.deep });
-const tone = () => {
-  const { brightness, contrast, sculpt, light, texture, folds, dark, dots } = state.set, round = state.kind === 'solid';
-  return { brightness, contrast, sculpt, light, texture, folds, dark, fill: fillFor(dots), level: state.plan?.level ?? 1, front: state.plan?.front, dense: state.plan?.dense, limb: round ? 0.45 : 0, rear: round && $('rear').checked ? 0.9 : 0 };
+
+// ------------------------------------------------------------------------------------------------ objects and their dots
+const ready = () => state.objects.filter((o) => o.shape), byId = (id) => state.objects.find((o) => o.id === id), kindOf = (o) => o.shape?.kind ?? o.kind, safeIn = () => safeRoom(state.block, state.machine);
+const layersOf = (o) => o.set.layers ?? LAYERS[kindOf(o)], room = (o) => roomOf(o.shape, o.set, state.machine);
+/** The room an object takes, where it stands. */
+const stands = (o) => { const r = room(o); return { min: r.min.map((v, k) => v + o.set.at[k]), max: r.max.map((v, k) => v + o.set.at[k]) }; };
+/** The crystal as one word: does it change, new dots or a new check are needed. An object's own wish: wishOf in auto.js. */
+const wishOf = (o) => wishFor(o.set, kindOf(o), state.machine, o.plan?.need);
+const crystal = (list = ready()) => JSON.stringify([state.block, state.machine.wall, list.map((o) => [o.id, o.shape.key, wishOf(o), o.set.at])]);
+const tone = (o) => {
+  const { brightness, contrast, sculpt, light, texture, folds, dark, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
+  return { brightness, contrast, sculpt, light, texture, folds, dark, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
 };
-let laidFor = null, layNo = 0, layDone = false;        // the wish the dots on the stage answer; is it the final set?
+const tones = () => Object.fromEntries(ready().map((o) => [o.id, tone(o)]));
+let laidFor = null, layNo = 0, layDone = false;               // the crystal the dots on the stage answer; is it the final set?
+const settled = () => layDone && laidFor === crystal();       // the final dots for the present settings are on the stage
+const building = () => state.objects.some((o) => o.building);
+function gate() { $('b-save').disabled = !(state.good && settled() && !building()); $('p-save').disabled = !ready().length || building(); }
 
-const settled = () => layDone && laidFor?.key === shaped();  // the final dots for the present settings are on the stage
+/** The size an object starts with in the present crystal. */
+const usualSize = (o) => (o.shape ? Math.max(RANGE.size, Math.round(o.share * largestIn(o.shape, o.start, state.block, state.machine))) : o.start.size);
+/** Keeps an object inside the safe part of the crystal: smaller if it has to be, then moved. */
+function fitIn(o) {
+  if (!o.shape) return;
+  const s = o.set;
+  o.start.size = usualSize(o);
+  if (o.auto) o.want = o.start.size;
+  o.max = largestIn(o.shape, s, state.block, state.machine);
+  s.size = Math.min(o.max, Math.max(RANGE.size, o.want));
+  s.at = seat(room(o), s.at, safeIn());
+}
+/** Puts an object's dots where it is now. If it has a new size meanwhile, the last ones are shown stretched. */
+function pose(o) {
+  if (!o.laid) return;
+  const now = dims(o.shape, o.set);
+  stage.cloud(o.id).pose(o.set.at, o.set.turn, now.map((v, k) => v / o.laid[k]));
+}
 
-/** In glass, or solid to study a full 3D figure. A relief has no far side, so it has no choice. */
+/** In glass, or solid to study a full 3D figure. Reliefs have no far side, so they have no choice. */
 function look() {
-  const round = state.shape?.kind === 'solid', p = state.plan;
-  $('look').hidden = !state.shape;
+  const round = ready().some((o) => o.shape.kind === 'solid'), way = round ? document.querySelector('[name=look]:checked').value : 'glass';
+  $('look').hidden = !ready().length;
   $('see').hidden = !round;
-  const way = round ? document.querySelector('[name=look]:checked').value : 'glass';
   $('h-slice').hidden = way !== 'slice';
   $('h-view').hidden = way === 'slice';
-  if (p?.gapXY) stage.setLook(way, 5 * p.gapXY, 1 + p.skin);
+  stage.setLook(way);
   paintTools();
 }
 lightControls($('light'), stage);
 for (const r of document.querySelectorAll('[name=look]')) r.addEventListener('change', look);
 $('cutat').addEventListener('input', (e) => { e.target.style.setProperty('--at', `${(e.target.value * 50) + 50}%`); stage.cutAt(+e.target.value); });
 
-/** Lay the real dots for the present size. Resolves when they are on the stage and checked. */
-async function lay({ play = false, draft = true } = {}) {
-  if (!state.shape) return;
-  const no = ++layNo, s = state.set;
+/** Lays the dots of every object that has changed, and checks all of them together. Resolves when they are on the stage and checked. play: objects that are new. */
+async function lay({ play = [], draft = true } = {}) {
+  const list = ready();
+  if (!list.length) return;
+  const no = ++layNo, sent = list.map((o) => ({ id: o.id, shape: o.shape, kind: o.kind, set: same(o.set), edits: o.edits.slice(), plan: o.plan })), block = [...state.block], before = crystal();
   layDone = false;
   safe('wait', 'Laying dots…');
-  $('b-save').disabled = true;
+  gate();
   document.body.classList.add('busy');
   brush.cancel();
-  const set = { ...s }, wish = { ...form(), block: s.block, dots: s.dots, layers: s.layers, set }, edits = state.edits.slice();
   let now = ['Laying dots', 0.03], shown = !$('busy').hidden;
   const soon = setTimeout(() => { shown = true; if (no === layNo) busy(...now); }, 120);      // quick answers need no bar
   const put = (d) => {
-    const first = !stage.points.visible;
-    state.plan = d.plan;
-    stage.setTone(tone());
-    stage.setBlock(d.plan.block, first && !play);
-    stage.setDots(d.dots, play && !d.draft);
-    stage.points.visible = true;
-    laidFor = d.draft ? wish : { ...wish, key: wishOf(set, d.plan.need) };
+    stage.only(list.map((o) => o.id));
+    stage.setBlock(block, !laidFor && !play.length);
+    for (const r of d.objects) {
+      const o = byId(r.id), was = sent.find((v) => v.id === r.id);
+      if (!o) continue;
+      const cloud = stage.cloud(o.id);
+      if (r.dots) { cloud.setDots(r.dots, r.turn); o.no = r.no; o.laid = dims(was.shape, was.set); }
+      cloud.setState(r.state);
+      cloud.setEdit(r.edit);
+      cloud.setSkin(5 * r.plan.gapXY, 1 + r.plan.skin);
+      Object.assign(o, { plan: r.plan, frame: r.frame, behind: r.behind, out: r.out });
+      was.plan = r.plan;
+      cloud.setTone(tone(o));
+      pose(o);
+    }
+    if (play.length && !d.draft) { stage.play(play.map((o) => o.id)); play = []; }
+    laidFor = d.draft ? before : crystal(sent);
     look();
-    restretch();
-    labels(d.plan.block);
-    brush.fit({ frame: { extent: d.extent, shift: d.plan.shift }, gap: d.plan.gapXY, deep: state.shape.kind === 'solid' ? 1 + d.plan.skin : Infinity });
+    brush.fit();
   };
   try {
-    const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play, edits }, (d) => {
+    const objects = sent.map(({ id, shape, set, edits }) => ({ id, shape: shape.key, at: set.at, edits, settings: { size: set.size, depth: set.depth, width: set.width, deep: set.deep, turn: set.turn, dots: set.dots, layers: set.layers } }));
+    const have = Object.fromEntries(list.map((o) => [o.id, o.no]));
+    const r = await engine('lay', { block, machine: state.machine, objects, have, draft: draft && !play.length }, (d) => {
       if (no !== layNo) return;
-      if (d.dots) put(d); else { now = [d.step, d.share]; if (shown) busy(...now); }
+      if (d.objects) put(d); else { now = [d.step, d.share]; if (shown) busy(...now); }
     });
     if (r.skipped || no !== layNo) return;
-    state.plan = r.plan;
-    if (!r.plan.block) { safe('bad', 'This size does not fit the largest crystal.'); return; }
     state.check = r.check;
     layDone = true;
     readings();
     if (shown) busy('Counting', 0.97);
     await count();
-    if (edits.length !== state.edits.length || edits.some((e, i) => e !== state.edits[i])) respace();
-  } catch (e) { if (no === layNo) { safe('bad', 'The dots could not be laid.'); toast(e.message); } } finally {
+    for (const s of sent) { const o = byId(s.id); if (o && (s.edits.length !== o.edits.length || s.edits.some((e, i) => e !== o.edits[i]))) respace(o); }
+  } catch (e) { if (no === layNo) { state.good = false; safe('bad', 'The dots could not be laid.'); toast(e.message); } } finally {
     clearTimeout(soon);
-    if (no === layNo) { document.body.classList.remove('busy'); if (shown && !spacing) unbusy(500); }
+    if (no === layNo) { document.body.classList.remove('busy'); if (shown && !spacing && !building()) unbusy(500); }
+    gate();
   }
-}
-/** If a slider moved on while dots were being laid, show the old ones stretched to the new size. */
-function restretch() {
-  if (!laidFor) return;
-  const now = shapeSize(state.shape, form()), then = shapeSize(state.shape, laidFor);
-  stage.stretch(now[0] / then[0], now[1] / then[1], now[2] / then[2]);
 }
 /** The dots the file will have. One question at a time; a slider that has moved on asks again. */
 let counting = false, stale = false;
@@ -177,89 +233,101 @@ async function count() {
   counting = true;
   do {
     stale = false;
-    const r = await engine('count', { tone: tone() });
+    const r = await engine('count', { tones: tones() });
     if (!layDone) break;                                      // new dots are on their way: they are counted when they come
-    state.lit = r.shown;
-    $('g-count').textContent = $('o-dots').textContent = r.shown.toLocaleString('en');
+    for (const o of state.objects) o.lit = r.shown[o.id] ?? 0;
+    paintCount();
   } while (stale);
   counting = false;
 }
-function relight() { stage.setTone(tone()); if (settled()) count(); }
+function paintCount() {
+  $('g-count').textContent = state.objects.reduce((n, o) => n + o.lit, 0).toLocaleString('en');
+  $('o-dots').textContent = me.lit ? me.lit.toLocaleString('en') : '';
+}
+function relight(o = me) { if (o.laid) stage.cloud(o.id).setTone(tone(o)); if (settled()) count(); }
 
 function safe(kind, text) { $('safe').className = 'safe ' + kind; $('safe').lastElementChild.textContent = text; }
 function readings() {
-  const c = state.check, m = state.machine, p = state.plan;
-  const good = c.count > 0 && c.tooClose === 0 && !c.broken && c.clipped < 0.001 && c.wall >= m.wall - 1e-3;
-  $('g-gap').innerHTML = `${p.gapXY.toFixed(3)} mm <small>limit ${m.limitXY}</small>`;
+  const c = state.check, m = state.machine, list = ready(), lost = list.reduce((n, o) => n + o.out, 0), small = list.filter((o) => o.set.size < 25);
+  const good = state.good = c.count > 0 && c.tooClose === 0 && !c.broken && c.clipped < 0.001 && c.wall >= m.wall - 1e-3;
+  $('g-gap').innerHTML = `${c.gapXY.toFixed(3)} mm <small>limit ${m.limitXY}</small>`;
   $('g-wall').innerHTML = `${c.wall.toFixed(1)} mm <small>limit ${m.wall}</small>`;
-  state.over = good ? past(m, { ...p, wall: c.wall }) : [];
-  if (state.over.length) safe('risk', 'Past the safe limits: the crystal may crack.');
-  else safe(good ? 'ok' : 'bad', !good ? 'Not safe. Use a smaller size.' : 'Dots keep the safe gap.' + (state.set.size < 25 ? ' Fine features will be lost this small.' : p.faint ? ' This size will look faint.' + (state.set.dots < DOTS.safe ? ' Raise Dot count.' : '') : p.widened ? ' Gaps widened for this size.' : ''));
-  $('b-save').disabled = !good;
+  state.risks = good ? past(m, c) : [];
+  if (state.risks.length) safe('risk', 'Past the safe limits: the crystal may crack.');
+  else if (building()) safe('wait', 'Building the shape…');
+  else safe(good ? 'ok' : 'bad', !good ? 'Not safe. Use a smaller size.' : 'Dots keep the safe gap.' + (lost ? ` Where objects meet, ${lost.toLocaleString('en')} dots were left out.` : small.length ? ` Fine features ${list.length > 1 ? `of ${small[0].name}${small.length > 1 ? ' and others' : ''} ` : ''}will be lost this small.`
+    : list.some((o) => o.plan.faint) ? ' This size will look faint.' + (me.set.dots < DOTS.safe ? ' Raise Dot count.' : '') : list.some((o) => o.plan.widened) ? ' Gaps widened for this size.' : ''));
+  $('f-over').hidden = !list.some((o) => o.behind > 0);
+  gate();
   paintDots();
   return good;
 }
 /** What the Dot count means where it stands now. */
 function paintDots() {
-  const { dots } = state.set, free = state.machine.free, small = $('n-dots'), sure = settled(), risky = dots > DOTS.safe && !(sure && !state.over?.length);
+  const { dots } = me.set, free = state.machine.free, small = $('n-dots'), sure = settled() && me.plan, risky = dots > DOTS.safe && !(sure && !state.risks?.length);
   small.className = risky ? 'warn' : '';
   small.textContent = risky ? 'Closer than is safe: dots can join, turn milky or crack the glass.' : dots > DOTS.safe ? 'Closer dots, still within the safe gap at this size.'
     : dots < DOTS.safe ? 'More dots look whiter. Past the red line they are closer than is safe.' : free ? 'This is the safe limit. Past the red line, dots are closer than is safe.' : 'This is the safe limit. ';
   if (dots >= DOTS.safe && !free) {
     const b = document.createElement('button');
     b.textContent = 'Go past it';
-    b.addEventListener('click', () => { hold(false); change({ dots: DOTS.safe + 0.1 }); });
+    b.addEventListener('click', () => { hold(false); change({ dots: DOTS.safe + 0.1 }); mark(); });
     small.append(b);
   }
-  const n = sure ? state.plan.layers : layersOf(state.set);
+  const n = sure ? me.plan.layers : layersOf(me);
   $('o-layers').textContent = n === 1 ? '1 layer' : `${n} layers`;
-  $('n-layers').textContent = `${n === 1 ? 'Only the surface.' : !sure ? 'From the surface in.' : state.kind === 'solid' ? `Parts under ${mm(2 * state.plan.skin)} mm thick fill up.` : `${state.plan.skin.toFixed(1)} mm deep.`} Fewer: sharper. More: whiter, softer. Always safe.`;
+  $('n-layers').textContent = `${n === 1 ? 'Only the surface.' : !sure ? 'From the surface in.' : kindOf(me) === 'solid' ? `Parts under ${mm(2 * me.plan.skin)} mm thick fill up.` : `${me.plan.skin.toFixed(1)} mm deep.`} Fewer: sharper. More: whiter, softer. Always safe.`;
 }
-function labels(b) { $('l-width').textContent = `${mm(b[0])} mm`; $('l-height').textContent = `${mm(b[1])} mm`; $('l-depth').textContent = `${mm(b[2])} mm`; }
 
 // ------------------------------------------------------------------------------------------------ changes by hand
 const brush = new Brush(stage, $('brush'), {
+  targets: () => [me, ...state.objects.filter((o) => o !== me)].filter((o) => o.laid && o.frame).map((o) => ({ id: o.id, cloud: stage.cloud(o.id), at: o.set.at, frame: o.frame, gap: o.plan.gapXY, deep: o.shape.kind === 'solid' ? 1 + o.plan.skin : Infinity })),
   ready: () => settled() && !stage.playing,
-  done: (stroke) => { state.edits.push(stroke); respace(); },
+  done: (stroke, id) => { const o = byId(id); o.edits = [...o.edits, stroke]; if (o !== me) choose(o); mark(); respace(o); },
   size: (d) => { $('o-ring').textContent = `${d < 9.95 ? d.toFixed(1) : Math.round(d)} mm`; },
 });
-/** The strokes go to the engine, which checks every gap again. One question at a time; what is drawn meanwhile is asked next. */
-let spacing = false, again = false, told = false;
-async function respace() {
+/** An object's strokes go to the engine, which checks every gap again. One question at a time; what is drawn meanwhile is asked next. */
+let spacing = false, told = false;
+const again = new Set();
+async function respace(o) {
   paintTools();
   if (!settled()) return;                                     // dots are being laid: the strokes follow right after
-  if (spacing) { again = true; return; }
+  again.add(o);
+  if (spacing) return;
   const tell = (share) => busy('Adjusting dot spacing…', share, { more: 'So that no two dots are too close.' });
   spacing = true;
+  state.good = false;
   safe('wait', 'Adjusting dot spacing…');
-  $('b-save').disabled = true;
+  gate();
   tell(0.15);
   cardSince = performance.now();
-  const no = layNo, before = state.lit;
+  const no = layNo, before = o.lit, one = o.edits.at(-1);
   let fine = null;
   try {
-    do {
-      again = false;
-      const r = await engine('edit', { edits: state.edits.slice() }, (d) => { if (no === layNo) tell(d.share); });
+    while (again.size) {
+      const [now] = again;
+      again.delete(now);
+      const r = await engine('edit', { object: now.id, edits: now.edits.slice() }, (d) => { if (no === layNo) tell(d.share); });
       await brush.idle();                                     // never change the dots under a stroke that is being drawn
       if (no !== layNo || r.skipped) break;
-      if (again) continue;
-      stage.setEdit(r.edit);
+      if (again.has(now)) continue;
+      stage.cloud(now.id).setEdit(r.edit);
       state.check = r.check;
+      if (again.size) continue;
       tell(1);
       fine = readings() && {};
       await count();
-    } while (again);
+    }
   } catch (e) { toast(e.message); }
   spacing = false;
-  const one = state.edits.at(-1);
-  if (fine && one?.mode === 'add' && state.lit === before) fine.more = one.amount === 1 ? 'It is full here: more dots would be too close.' : 'Hardly any room is left here. A higher percentage fills it up.';
-  if (fine && !told && one?.mode === 'erase' && one.amount === 1 && !one.slab && state.shape.kind === 'solid') { told = true; fine.more = 'What you see there now is the back of the figure. Erase again to remove it too.'; }
+  again.clear();
+  if (fine && one?.mode === 'add' && o.lit === before) fine.more = one.amount === 1 ? 'It is full here: more dots would be too close.' : 'Hardly any room is left here. A higher percentage fills it up.';
+  if (fine && !told && one?.mode === 'erase' && one.amount === 1 && !one.slab && o.shape.kind === 'solid') { told = true; fine.more = 'What you see there now is the back of the figure. Erase again to remove it too.'; }
   if (no === layNo) unbusy(900, fine);
 }
 const TOOLS = [...document.querySelectorAll('[data-tool]')].map((box) => ({ box, name: box.dataset.tool, button: box.querySelector('button'), share: box.querySelector('input') }));
 /** 'erase', 'add' or '' for none: dragging turns the crystal again. */
-function pick(tool) { brush.use(tool || null); paintTools(); }
+function pick(tool) { brush.use(tool || null); if (tool) frame(false); paintTools(); }
 function paintTools() {
   for (const { box, name, button, share } of TOOLS) {
     const on = brush.mode === name;
@@ -269,64 +337,186 @@ function paintTools() {
     box.querySelector('output').textContent = `${share.value}%`;
     if (on) brush.amount = share.value / 100;
   }
-  $('t-undo').disabled = $('t-clear').disabled = !state.edits.length;
+  $('t-undo').disabled = !steps.length;
+  $('t-clear').disabled = !me.edits.length;
   brush.px = 8 * 50 ** $('t-size').value;                     // 8 to 400 pixels
   $('t-size').style.setProperty('--at', `${$('t-size').value * 100}%`);
   const [mouse, touch, rest] = $('h-view').childNodes, add = brush.mode === 'add';
-  mouse.textContent = brush.mode ? `Drag on the figure to ${add ? 'add dots' : 'erase'}, beside it to turn. Right-drag moves, wheel zooms. Click ${add ? 'Add dots' : 'Erase'} again to stop.` : 'Drag to turn, right-drag to move, wheel to zoom.';
-  touch.textContent = brush.mode ? `One finger on the figure ${add ? 'adds dots' : 'erases'}, beside it turns. Two fingers move and zoom.` : 'One finger turns, two fingers move and zoom.';
-  rest.textContent = brush.mode ? '' : ' The view never changes the file.';
+  mouse.textContent = brush.mode ? `Drag on the figure to ${add ? 'add dots' : 'erase'}, beside it to turn. Right-drag moves, wheel zooms. Click ${add ? 'Add dots' : 'Erase'} again to stop.`
+    : box.on ? 'Drag inside the box to move it, a corner to resize, an edge to stretch, the round handle to turn it.' : 'Drag to turn, right-drag to move, wheel to zoom. Click the figure to resize or move it.';
+  touch.textContent = brush.mode ? `One finger on the figure ${add ? 'adds dots' : 'erases'}, beside it turns. Two fingers move and zoom.`
+    : box.on ? 'Drag inside the box to move it, a corner to resize, an edge to stretch.' : 'One finger turns, two fingers move and zoom. Tap the figure to resize or move it.';
+  rest.textContent = brush.mode || box.on ? '' : ' The view never changes the file.';
 }
-const phone = matchMedia('(max-width: 820px)'), seat = () => (phone.matches ? $('look').after($('tools')) : $('advanced').before($('tools')));      // on a phone right under the crystal
-phone.addEventListener('change', seat);
-seat();
-const undoStroke = () => { if (!state.edits.length || brush.stroke) return; state.edits.pop(); respace(); };
+const phone = matchMedia('(max-width: 820px)'), arrange = () => (phone.matches ? $('look').after($('tools')) : $('advanced').before($('tools')));      // on a phone right under the crystal
+phone.addEventListener('change', arrange);
 const resize = () => { paintTools(); brush.show(); };
 for (const { name, button, share } of TOOLS) {
   button.addEventListener('click', () => pick(brush.mode === name ? '' : name));
   for (const does of ['pointerdown', 'input']) share.addEventListener(does, () => pick(name));      // touching its slider picks the tool
 }
 $('t-size').addEventListener('input', resize);
-$('t-undo').addEventListener('click', undoStroke);
-$('t-clear').addEventListener('click', () => { state.edits = []; respace(); });
+$('t-undo').addEventListener('click', () => step(steps, undone));
+$('t-clear').addEventListener('click', () => { me.edits = []; mark(); respace(me); });
 addEventListener('keydown', (e) => {
-  if (!state.shape || document.querySelector('dialog[open]') || e.target.matches('input[type=text], input[type=number], textarea')) return;
-  if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); undoStroke(); } else if (e.key === 'Escape' && brush.mode) pick('');
+  if (!ready().length || document.querySelector('dialog[open]') || e.target.matches('input[type=text], input[type=number], textarea')) return;
+  const key = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); step(undone, steps); } else if (ctrl && key === 'z') { e.preventDefault(); step(steps, undone); } else if (e.key === 'Escape' && brush.mode) pick('');
   else if ((e.key === '[' || e.key === ']') && brush.mode) { $('t-size').value = +$('t-size').value + (e.key === ']' ? 0.05 : -0.05); resize(); }
 });
 
-// ------------------------------------------------------------------------------------------------ the controls
-function limits() {
-  state.max = maxSize(state.shape, state.set, state.set.block, state.machine);
-  $('size').max = state.max;
-  $('size').min = Math.min(15, state.max);
-  state.set.size = Math.min(state.max, Math.max(15, Math.round(state.set.size)));
+// ------------------------------------------------------------------------------------------------ the box around an object
+let grab = null;                                              // the object as it was when a drag began
+const box = new Box(stage, $('box'), {
+  now: () => (me.laid ? { id: me.id, at: me.set.at, turn: me.set.turn, dims: dims(me.shape, me.set) } : null),
+  free: () => !brush.mode && !stage.playing && ready().length > 0,
+  begin: () => { grab = { set: same(me.set), want: me.want, auto: me.auto }; for (const o of ready()) if (o.laid) stage.cloud(o.id).uniforms.over.value = 0; },      // what it hides changes as it moves: worked out when it is let go
+  pull: ({ axis, k, pin }) => {
+    const r = pulled(me.shape, grab.set, grab.set.at, axis, k, pin, safeIn(), state.machine);
+    Object.assign(me, { auto: false, want: r.s.size });
+    follow({ ...r.s, at: r.at }, r.held);
+    return blockName(dims(me.shape, me.set));
+  },
+  move: (want) => { const at = seat(room(me), want, safeIn()); follow({ at }, at.some((v, k) => Math.abs(v - want[k]) > PLANE)); return ''; },
+  turn: (turn) => { me.set.size = grab.set.size; follow({ turn, at: grab.set.at }); return `${turn}°`; },
+  end: (kept) => { if (!kept) { Object.assign(me, { want: grab.want, auto: grab.auto }); Object.assign(me.set, grab.set); } grab = null; stage.setRoom(box.on ? safeIn() : null); for (const o of ready()) relight(o); change({}); if (kept) mark(); },
+  lines: () => {
+    const r = room(me), others = ready().filter((o) => o !== me).map((o) => ({ at: o.set.at, r: room(o) })), middle = [0, 1, 2].map((k) => [{ to: 0, line: 0 }, ...others.map((o) => ({ to: o.at[k], line: o.at[k] }))]);
+    for (const o of others) { const floor = o.at[1] + o.r.min[1]; middle[1].push({ to: floor - r.min[1], line: floor }); }      // on the same floor
+    return middle;
+  },
+  click: (id) => { if (id === null) frame(false); else choose(byId(id)); },
+  nudge: (axis, by) => { const at = [...me.set.at]; at[axis] += by; change({ at }); mark(); },
+  remove: () => remove(me),
+});
+/** While the box is dragged: the object follows at once, its new dots come when it is let go. */
+function follow(patch, held = false) {
+  Object.assign(me.set, patch);
+  fitIn(me);
+  pose(me);
+  stage.setRoom(safeIn(), held);
+  paint();
+  waits();
 }
+/** Shows the box around the chosen object, or puts it away. */
+function frame(on) { if (on !== box.on) { box.show(on); paintTools(); } stage.setRoom(on ? safeIn() : null); }
+/** The settings on the page become those of this object. */
+function choose(o, boxed = true) {
+  const other = o !== me;
+  me = o;
+  if (other) { paint(); paintCount(); if (settled()) paintDots(); }
+  frame(boxed && Boolean(o.laid) && !brush.mode);
+  paintTools();
+}
+function waits() { safe('wait', settled() ? 'Release to go on.' : 'Release to space the dots.'); $('b-save').disabled = true; }
+
+// ------------------------------------------------------------------------------------------------ one step back, one step forward
+// A step is the whole crystal as it was: cheap, because shapes and strokes are shared, not copied.
+const undone = [], steps = [];
+let now = null;
+const WHOLE = ['id', 'source', 'name', 'photo', 'kind', 'cut', 'shape', 'bytes', 'views', 'note', 'want', 'auto', 'share', 'edits'];
+const picture = () => ({ block: [...state.block], over: state.over, me: me.id, objects: ready().map((o) => ({ ...Object.fromEntries(WHOLE.map((k) => [k, o[k]])), kind: o.shape.kind, set: same(o.set), start: same(o.start) })) });
+const wordOf = (p) => JSON.stringify([p.block, p.over, p.objects.map((o) => [o.id, o.shape.key, o.name, o.want, o.auto, o.set, o.edits.map((e) => e.id)])]);
+/** After every change the user has finished. */
+function mark() {
+  const next = picture();
+  if (now && wordOf(now) === wordOf(next)) return;
+  if (now?.objects.length) steps.push(now);
+  if (steps.length > 40) steps.shift();
+  now = next; undone.length = 0;
+  tidy();
+  paintTools();
+}
+function step(from, to) {
+  if (!from.length || brush.stroke || box.drag) return;
+  to.push(now);
+  now = from.pop();
+  const had = state.objects, list = now.objects.map((s) => Object.assign(had.find((o) => o.id === s.id) ?? object({}), s, { set: same(s.set), start: same(s.start), building: false }));
+  for (const o of list) o.turn++;                             // a shape that is being built for it is not wanted any more
+  state.block = [...now.block]; state.over = now.over;
+  state.objects = [...list, ...had.filter((o) => !list.includes(o) && !o.shape && o.building)];
+  me = byId(now.me) ?? byId(me.id) ?? state.objects[0];
+  if (!building()) busy('');
+  for (const o of ready()) { fitIn(o); pose(o); }
+  paint(); paintTools();
+  frame(box.on);
+  return lay();
+}
+/** A shape goes to the engine. `coming`: keys whose object does not carry them yet, so that a change made meanwhile does not throw them away. */
+const coming = new Set();
+function shapeIn(buffer) { const key = `s${++keys}`; coming.add(key); return engine('shape', { key, buffer }, null, [buffer]).catch((e) => { coming.delete(key); throw e; }); }
+/** The engine keeps only the shapes that can still be needed. */
+function tidy() { engine('keep', { keys: [...new Set([...coming, ...[...state.objects, ...[...steps, ...undone].flatMap((p) => p.objects)].map((o) => o.shape?.key).filter(Boolean)])] }); }
+
+// ------------------------------------------------------------------------------------------------ the crystal
+const SIDES_OF = [['c-width', 'l-width', 0], ['c-height', 'l-height', 1], ['c-depth', 'l-depth', 2]];
+const leastSide = () => Math.max(CRYSTAL.least, Math.ceil(2 * state.machine.wall + 10));      // room for something between the walls
+function paintBlock() { for (const [id, label, k] of SIDES_OF) { $(id).value = mm(state.block[k]); $(label).textContent = `${mm(state.block[k])} mm`; } }
+/** The glass takes the size that was typed; what is in it stays, smaller or moved where it has to be. */
+function setBlock(sides) {
+  const least = leastSide(), next = sides.map((v, k) => (v > 0 ? Math.min(CRYSTAL.most, Math.max(least, Math.round(v * 10) / 10)) : state.block[k])), was = ready().map((o) => o.set.size);
+  const cut = sides.some((v, k) => !(v > 0) || Math.abs(v - next[k]) > 0.06);
+  state.block = next;
+  for (const o of ready()) fitIn(o);
+  const less = ready().filter((o, i) => o.set.size < was[i] - 0.05);
+  $('n-crystal').textContent = cut ? `Each side can be ${least} to ${CRYSTAL.most} mm.` : less.length && !(less.length === 1 && less[0].auto) ? `${less.map((o) => o.name).join(', ')} became smaller to fit.` : '';
+  $('n-crystal').hidden = !$('n-crystal').textContent;
+  paintBlock();
+  if (!ready().length) { stage.setBlock(state.block); return Promise.resolve(); }
+  if (box.on) stage.setRoom(safeIn());
+  const done = change({});
+  stage.setBlock(state.block);
+  mark();
+  return done;
+}
+for (const [id, label, k] of SIDES_OF) {
+  const e = $(id), typed = () => {
+    const all = e.value.match(/\d+(?:[.,]\d+)?/g)?.map((v) => parseFloat(v.replace(',', '.'))) ?? [];
+    return all.length === 3 ? all : state.block.map((v, i) => (i === k ? all[0] ?? 0 : v));      // "80 x 50 x 50" typed into one of them sets them all
+  };
+  e.addEventListener('focus', () => e.select());
+  e.addEventListener('change', () => setBlock(typed()));
+  e.addEventListener('keydown', (ev) => {
+    const by = { ArrowUp: 1, ArrowDown: -1 }[ev.key];
+    if (ev.key === 'Enter') { e.blur(); return; }
+    if (!by) return;
+    ev.preventDefault();
+    e.value = mm(Math.max(leastSide(), typed()[k] + by * (ev.shiftKey ? 10 : 1)));
+  });
+  $(label).addEventListener('click', () => { e.scrollIntoView({ block: 'nearest' }); e.focus(); });
+}
+
+// ------------------------------------------------------------------------------------------------ the controls
 /** The sliders, and where each stands for given settings. The ball belongs to Light and shadow. */
-const DIALS = { size: (s) => Math.min(state.max, s.size), depth: (s) => s.depth, width: (s) => Math.log2(s.width), deep: (s) => Math.log2(s.deep), dots: (s) => s.dots, contrast: (s) => s.contrast,
-  sculpt: (s) => s.sculpt, layers: layersOf, texture: (s) => s.texture, folds: (s) => s.folds, dark: (s) => s.dark };
-const moved = (k) => Math.abs(DIALS[k](state.set) - DIALS[k](state.start)) > 0.004 || (k === 'sculpt' && state.set.light.some((v, i) => Math.abs(v - state.start.light[i]) > 0.004));
+const DIALS = { size: (s) => Math.min(me.max, s.size), depth: (s) => s.depth, width: (s) => Math.log2(s.width), deep: (s) => Math.log2(s.deep), turn: (s) => s.turn, near: (s) => s.at[2], dots: (s) => s.dots, contrast: (s) => s.contrast,
+  sculpt: (s) => s.sculpt, layers: (s) => s.layers ?? LAYERS[kindOf(me)], texture: (s) => s.texture, folds: (s) => s.folds, dark: (s) => s.dark };
+const moved = (k) => Math.abs(DIALS[k](me.set) - DIALS[k](me.start)) > (k === 'near' || k === 'size' ? 0.05 : 0.004) || (k === 'sculpt' && me.set.light.some((v, i) => Math.abs(v - me.start.light[i]) > 0.004));
+/** What a slider's value means for the settings. */
+const meant = (k, v) => (k === 'near' ? { at: [me.set.at[0], me.set.at[1], v] } : { [k]: v });
 for (const k of Object.keys(DIALS)) {                         // beside a value that was changed: back to its default
   const b = document.createElement('button'), name = $(k).parentElement.querySelector('label').textContent;
   b.className = 'undo'; b.hidden = true; b.title = 'Back to its default'; b.setAttribute('aria-label', `${name}: back to its default`);
   b.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 6.2A5.2 5.2 0 1 1 2.8 9.4M3 2.4v4h4"/></svg>';
-  b.addEventListener('click', () => { $(k).focus(); change({ [k]: state.start[k], ...(k === 'sculpt' ? { light: [...state.start.light] } : {}) }); });
+  b.addEventListener('click', () => { $(k).focus(); change({ ...(k === 'near' ? meant(k, me.start.at[2]) : { [k]: me.start[k] }), ...(k === 'sculpt' ? { light: [...me.start.light] } : {}) }); mark(); });
   $(k).before(b);
 }
 function paint() {
-  const s = state.set, pct = (v) => (Math.round(v * 100) > 0 ? '+' : '') + Math.round(v * 100);
+  const s = me.set, pct = (v) => (Math.round(v * 100) > 0 ? '+' : '') + Math.round(v * 100);
+  $('size').min = Math.min(RANGE.size, me.max); $('size').max = Math.max(me.max, RANGE.size + 1);
+  if (me.shape) { const r = room(me), at = safeIn(); $('near').min = Math.min(-0.1, at.min[2] - r.min[2]); $('near').max = Math.max(0.1, at.max[2] - r.max[2]); }
   for (const [k, read] of Object.entries(DIALS)) {
-    const e = $(k), at = (v) => (v - e.min) / (e.max - e.min), usual = read(state.start);
+    const e = $(k), at = (v) => (v - e.min) / (e.max - e.min), usual = read(me.start);
     e.value = read(s);
     e.style.setProperty('--at', `${at(e.value) * 100}%`);
     e.style.setProperty('--start', Math.min(1, Math.max(0, at(usual))));
     e.parentElement.querySelector('.undo').hidden = !moved(k);
   }
-  $('b-reset').disabled = !Object.keys(DIALS).some(moved) && s.block === state.start.block && !$('rear').checked && !state.machine.free;
+  $('b-reset').disabled = !Object.keys(DIALS).some(moved) && !s.rear && !state.machine.free && !s.at.some((v, k) => Math.abs(v - me.start.at[k]) > 0.05);
   $('o-size').textContent = mm(s.size);
-  $('o-depth').textContent = `${mm(depthMm())} mm`;
-  const real = state.shape && shapeSize(state.shape, form());
-  for (const [k, i] of [['width', 0], ['deep', 2]]) { $('o-' + k).textContent = real ? `${mm(real[i])} mm` : ''; }
+  $('o-turn').textContent = `${Math.round(s.turn)}°`;
+  $('o-near').textContent = `${s.at[2] > 0.05 ? '+' : ''}${mm(s.at[2] || 0)}`;
+  const real = me.shape ? dims(me.shape, s) : [];
+  for (const [k, i] of [['width', 0], ['deep', 2], ['depth', 2]]) $('o-' + k).textContent = me.shape ? `${mm(real[i])} mm` : '';
   $('hold').checked = !state.machine.free;
   $('n-hold').className = state.machine.free ? 'warn' : 'hint';
   $('n-hold').textContent = state.machine.free ? 'Off. Dot count can go past the red line. For a spare piece only.' : 'Dots never come closer than is safe for your laser.';
@@ -335,61 +525,47 @@ function paint() {
   $('o-dark').textContent = pct(s.dark);
   $('o-contrast').textContent = pct(s.contrast);
   $('o-sculpt').textContent = Math.round(s.sculpt * 100);
-  const key = Array.isArray(s.block) ? s.block.join('x') : 'auto', list = $('block');
-  if (![...list.options].some((o) => o.value === key)) list.add(new Option(s.block.map(mm).join(' × '), key));
-  list.value = key;
-  $('f-depth').hidden = state.kind === 'solid';
-  $('f-deep').hidden = state.kind !== 'solid';
+  const round = kindOf(me) === 'solid', own = Boolean(me.source);      // an example or an opened object is a finished shape: nothing to build from
+  $('f-depth').hidden = round;
+  $('f-deep').hidden = !round;
   paintViews();
-  const own = Boolean(state.id);                              // an example is a finished shape: nothing to build from
+  document.querySelector(`[name=kind][value=${me.kind}]`).checked = true;
+  $('cut').checked = me.cut;
   $('cut').parentElement.hidden = !own;
-  document.querySelector('[name=kind][value=solid]').disabled = !own || !state.status.solid;
-  $('b-tries').hidden = own || !state.shape;
-  $('f-rear').hidden = state.kind !== 'solid';
+  for (const [kind, can, why] of [['solid', own ? state.status.solid : round, own ? 'Not installed. Run ./setup.sh --full3d in the app\'s folder.' : ''], ['relief', own || !round, '']]) {
+    const e = document.querySelector(`[name=kind][value=${kind}]`);
+    e.disabled = !can;
+    e.parentElement.title = can ? '' : why || `${me.name} is a finished shape. To build it another way, add its picture with the plus button.`;
+  }
+  $('note').textContent = me.note; $('note').hidden = !me.note;
+  $('f-rear').hidden = !round;
+  $('rear').checked = s.rear;
+  $('over').checked = state.over;
+  paintBlock();
+  paintTiles();
   const [x, y] = s.light;
   $('pad').style.setProperty('--x', `${50 + x * 42}%`);
   $('pad').style.setProperty('--y', `${50 - y * 42}%`);
   $('pad').setAttribute('aria-valuetext', `${x < -0.15 ? 'left' : x > 0.15 ? 'right' : 'middle'}, ${y > 0.15 ? 'above' : y < -0.15 ? 'below' : 'level'}`);
 }
-/** Every change goes through here, whoever makes it. `live`: a slider is still moving. */
-function change(patch, { live = false, play = false } = {}) {
-  const before = shaped();
-  Object.assign(state.set, patch);
-  if (state.shape) limits();
+/** Every change of the chosen object goes through here, whoever makes it. `live`: a slider is still moving. */
+function change(patch, { live = false } = {}) {
+  Object.assign(me.set, patch);
+  if ('size' in patch) Object.assign(me, { want: patch.size, auto: false });
+  fitIn(me);
   paint();
   relight();
-  if (!state.shape) return Promise.resolve();
-  const moved = before !== shaped();
-  if (live) {
-    if (moved) {
-      restretch();
-      const b = blockFor(shapeSize(state.shape, form()), state.set.block, state.machine);
-      if (b) { stage.setBlock(b); labels(b); }
-      safe('wait', 'Release to lay the dots.');
-      $('b-save').disabled = true;
-    }
-    return Promise.resolve();
-  }
-  if (settled() && !play) {                                   // moved and brought back, or only the light has changed
-    restretch();
-    stage.setBlock(state.plan.block);
-    labels(state.plan.block);
-    readings();
-    return Promise.resolve();
-  }
-  return lay({ play, draft: !laidFor || placed(laidFor.set) !== placed(state.set) });
+  if (!ready().length) return Promise.resolve();
+  for (const o of ready()) pose(o);
+  if (live) { if (!settled()) waits(); return Promise.resolve(); }
+  if (settled()) { readings(); return Promise.resolve(); }    // moved and brought back, or only the light has changed
+  return lay();
 }
-for (const id of ['size', 'depth', 'contrast', 'sculpt', 'layers', 'texture', 'folds', 'dark']) $(id).addEventListener('input', (e) => change({ [id]: +e.target.value }, { live: true }));
+const LIVE = ['size', 'depth', 'contrast', 'sculpt', 'layers', 'texture', 'folds', 'dark', 'turn', 'near'];
+for (const id of LIVE) $(id).addEventListener('input', (e) => change(meant(id, +e.target.value), { live: true }));
 $('dots').addEventListener('input', (e) => change({ dots: state.machine.free ? +e.target.value : Math.min(DOTS.safe, e.target.value) }, { live: true }));
-for (const id of ['size', 'depth', 'layers', 'dots']) $(id).addEventListener('change', () => change({}));
-for (const id of ['width', 'deep']) {                         // half to double, true in the middle, which a drag finds easily
-  $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 && e.target.matches(':active') ? 1 : 2 ** e.target.value }, { live: true }));
-  $(id).addEventListener('change', () => change({}));
-}
-$('block').addEventListener('change', (e) => change({ block: e.target.value === 'auto' ? 'auto' : e.target.value.split('x').map(Number) }));
-function fillBlocks() {
-  $('block').replaceChildren(new Option('Automatic', 'auto'), ...blocksFor(state.machine).map((b) => new Option(b.map(mm).join(' × '), b.join('x'))));
-}
+for (const id of ['width', 'deep']) $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 && e.target.matches(':active') ? 1 : 2 ** e.target.value }, { live: true }));      // half to double, true in the middle, which a drag finds easily
+for (const id of [...LIVE, 'dots', 'width', 'deep']) $(id).addEventListener('change', () => { change({}); mark(); });
 const pad = $('pad');
 const aim = (e) => {
   const r = pad.getBoundingClientRect();
@@ -400,195 +576,291 @@ const aim = (e) => {
 };
 pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); aim(e); });
 pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) aim(e); });
+pad.addEventListener('pointerup', mark);
 pad.addEventListener('keydown', (e) => {
   const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
   if (!d) return;
   e.preventDefault();
-  change({ light: state.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
+  change({ light: me.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
+  mark();
 });
-for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; state.set.layers = null; paint(); build(); });
-$('rear').addEventListener('change', () => change({}));
-$('cut').addEventListener('change', () => { state.cut = $('cut').checked; build(); });
+for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { me.kind = r.value; me.set.layers = null; build(me); });
+$('rear').addEventListener('change', () => { change({ rear: $('rear').checked }); mark(); });
+$('over').addEventListener('change', () => { state.over = $('over').checked; for (const o of ready()) relight(o); mark(); });
+$('cut').addEventListener('change', () => { me.cut = $('cut').checked; build(me); });
 /** The safe limits on or off, wherever it is asked. Back on, nothing stays past them. */
-function hold(on) {
-  state.machine = keep({ ...state.machine, free: !on });
-  store('machine', state.machine);
-  if (on) state.set.dots = Math.min(DOTS.safe, state.set.dots);
-  change({});
-}
+const hold = (on) => setMachine(clean({ ...state.machine, free: !on }));
 $('hold').addEventListener('change', () => hold($('hold').checked));
 $('b-reset').addEventListener('click', () => {
   const m = state.machine, s = safeFor(m);
-  $('rear').checked = false;
   if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', m); }      // closer gaps typed under Machine are the user's own: they stay
-  change({ ...state.start, light: [...state.start.light] });
+  Object.assign(me, { set: same(me.start), auto: state.objects.length === 1, want: usualSize(me) });
+  change({});
+  mark();
 });
 $('advanced').open = stored('advanced', false);
 $('advanced').addEventListener('toggle', () => store('advanced', $('advanced').open));
 $('b-home').addEventListener('click', () => stage.home());
 stage.controls.addEventListener('change', () => { $('b-home').hidden = !stage.away(); });
 
+// ------------------------------------------------------------------------------------------------ the objects as a row of small pictures
+const urls = new Map();
+const pictureOf = (o) => { if (!o.photo) return ''; if (!urls.has(o.photo)) urls.set(o.photo, URL.createObjectURL(o.photo)); return urls.get(o.photo); };
+function paintTiles() {
+  const row = $('objects'), key = JSON.stringify([me.id, state.objects.map((o) => [o.id, o.name, o.building, Boolean(o.photo)])]);
+  if (row.dataset.key === key) return;                        // sliders call this often
+  row.dataset.key = key;
+  const many = state.objects.length > 1, held = row.contains(document.activeElement) && document.activeElement !== $('b-plus');
+  row.classList.toggle('many', state.objects.length > 2);
+  row.replaceChildren(...state.objects.map((o) => {
+    const tile = document.createElement('div'), b = document.createElement('button'), img = new Image();
+    tile.className = 'tile' + (o === me ? ' on' : '') + (o.building ? ' building' : '');
+    img.alt = o.name; img.draggable = false;
+    if (o.photo) img.src = pictureOf(o);
+    b.title = many ? `${o.name}: choose it. Delete takes it out` : o.name;
+    b.setAttribute('aria-pressed', o === me);
+    b.append(img);
+    b.addEventListener('click', () => choose(o));
+    tile.append(b);
+    if (many) {
+      const x = document.createElement('button');
+      x.className = 'away'; x.textContent = '×'; x.title = `Take ${o.name} out`; x.setAttribute('aria-label', x.title);
+      x.addEventListener('click', () => remove(o));
+      tile.append(x);
+    }
+    return tile;
+  }), $('b-plus'));
+  if (held) row.querySelector('[aria-pressed=true]')?.focus();      // the arrows and Delete go on working there (box.js)
+  $('b-plus').disabled = state.objects.length >= MOST;
+  $('more-copy').textContent = `Copy of ${me.name}`;
+}
+/** Takes an object out of the crystal; one always stays. */
+function remove(o) {
+  if (state.objects.length < 2 || !state.objects.includes(o)) return;
+  const at = state.objects.indexOf(o), name = o.name;
+  o.turn++;
+  state.objects = state.objects.filter((v) => v !== o);
+  if (!building()) busy('');
+  choose(me === o ? state.objects[Math.max(0, at - 1)] : me, box.on);
+  paint();
+  mark();
+  toast(`${name} is out of the crystal. Undo brings it back.`, true);
+  return ready().length ? lay() : undefined;
+}
+/** Finds a place for an object that is new, and its size. The first one fills most of the crystal; the next ones start at half of what fits. */
+function place(o, size) {
+  const others = ready().filter((v) => v !== o);
+  if (!size) Object.assign(o, { auto: !others.length, share: others.length ? 0.5 : 0.95 });
+  for (const v of others) Object.assign(v, { auto: false, want: v.set.size });
+  o.want = size ?? usualSize(o);
+  fitIn(o);
+  if (others.length) o.set.at = freeSpot(room(o), others.map(stands), safeIn());
+  o.start = { ...same(o.set), size: o.start.size };
+}
+$('b-plus').addEventListener('click', () => {
+  const m = $('more'), r = $('b-plus').getBoundingClientRect();
+  if (m.togglePopover) m.togglePopover(); else m.hidden = !m.hidden;
+  m.style.left = `${Math.min(r.left, innerWidth - m.offsetWidth - 12)}px`; m.style.top = `${r.bottom + 6}px`;
+});
+const less = () => $('more').hidePopover?.();
+$('more-file').addEventListener('click', () => { less(); $('extra').click(); });
+$('extra').addEventListener('change', (e) => { open([...e.target.files], 'add'); e.target.value = ''; });
+for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { less(); example(b.dataset.more, true); });
+$('more-copy').addEventListener('click', () => {
+  less();
+  if (!me.shape || state.objects.length >= MOST) return;
+  const o = object({ ...Object.fromEntries(WHOLE.map((k) => [k, me[k]])), id: ++ids, set: same(me.set), start: same(me.start), kind: me.shape.kind, building: false });
+  state.objects.push(o);
+  place(o, me.set.size);
+  me = o;
+  paint();
+  arrive(o);
+});
+
 // ------------------------------------------------------------------------------------------------ picture -> shape
-const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name || '');
-/** One picture, or several of the same subject: the first is the front. */
-async function open(files) {
+const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name || ''), isProject = (f) => /\.(atoms|json)$/i.test(f.name || '');
+/** Something is in the crystal already: where does the new one go? 'add', 'new' or null. */
+const whereTo = () => ask('Where should this picture go?', 'Add it as one more object, or start again with only this picture.', [['Add to this crystal', 'add'], ['Start a new crystal', 'new']]);
+/** One picture, or several of the same subject: the first is the front. how: 'add', 'new', or not said. */
+async function open(files, how) {
   const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
+  if (isProject(file)) { load(file); return; }
   if (![file, ...sides].every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
+  if (state.objects.length) how ??= await whereTo(); else how = 'new';
+  if (!how || (how === 'add' && full())) return;
   const turn = ++state.turn;
-  $('toast').hidden = true;
+  quiet();
   if (!await reach(turn)) return;
   busy('Opening the picture', 0.02);
   try {
     const p = await (await api('/api/picture', file, true)).json();
     for (const f of sides.slice(0, 5)) await api('/api/view/' + p.id, f, true);
     if (turn !== state.turn) return;
-    const img = $('photo').firstElementChild;
-    URL.revokeObjectURL(img.src);
-    img.src = URL.createObjectURL(file);
-    Object.assign(state, { id: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), kind: 'relief', cut: true, shape: null, views: [], set: { ...START, light: [...START.light] } });
-    document.querySelector('[name=kind][value=relief]').checked = true;
-    $('cut').checked = true;
-    note('');
-    laidFor = null;
-    await build(true);
+    const o = object({ source: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), photo: await small(file) });
+    enter(o, how);
+    await build(o, true);
   } catch (e) { if (turn === state.turn) { busy(''); toast(e.message); } }
 }
-/** From the start page to the crystal. */
-function enter(first) {
-  document.body.classList.remove('empty');
-  document.body.classList.add('ready');
-  for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'photo', 'tools']) $(k).hidden = false;
-  if (first) state.edits = [];
-  pick('');
-  $('drop').hidden = true;
-  if (first) scrollTo(0, 0);                                  // on a phone the crystal is above the controls
-  stage.idle = false;
-  stage.resize();
-  stage.view(-0.26, 0.09);
-  if (first) { stage.points.visible = false; for (const k of ['g-gap', 'g-wall', 'g-count']) $(k).textContent = '–'; $('o-dots').textContent = ''; paint(); }
-  stage.scan(true);
-  busy('Building the shape', 0.02);
-  safe('wait', 'Building the shape…');
-  $('b-save').disabled = true;
-}
-async function build(first = false) {
-  if (!state.id) return;
-  const turn = ++state.turn, id = state.id;
-  enter(first);
+function full() { if (state.objects.length >= MOST) toast(`A crystal can hold ${MOST} objects.`); return state.objects.length >= MOST; }
+/** A small copy of a picture, for its tile and for the project file. */
+async function small(blob) {
   try {
-    const { job } = await (await api('/api/shape', { id, kind: state.kind, cut: state.cut })).json();
+    const img = await createImageBitmap(blob), k = Math.min(1, 264 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    Object.assign(c.getContext('2d'), { imageSmoothingQuality: 'high' }).drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((yes) => c.toBlob(yes, 'image/webp', 0.86));
+  } catch { return null; }                                    // a kind of picture this browser cannot show (TIFF)
+}
+/** One more object in the crystal, or the first of a new one. From the start page to the crystal. */
+function enter(o, how) {
+  const first = how !== 'add' || !state.objects.length;
+  if (first) {
+    for (const v of state.objects) v.turn++;
+    state.objects = []; steps.length = undone.length = 0; now = null; laidFor = null; layNo++; layDone = false; state.good = false;
+    document.body.classList.remove('empty', 'busy');
+    document.body.classList.add('ready');
+    for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'b-examples', 'objects', 'tools']) $(k).hidden = false;
+    $('drop').hidden = true;
+    pick('');
+    stage.only([]);
+    stage.setBlock(state.block);
+    scrollTo(0, 0);                                           // on a phone the crystal is above the controls
+    stage.idle = false;
+    stage.resize();
+    stage.view(-0.26, 0.09);
+    for (const k of ['g-gap', 'g-wall', 'g-count']) $(k).textContent = '–';
+  }
+  state.objects.push(o);
+  choose(o, false);
+  paint(); paintCount();
+}
+/** Has this object been taken out, or its shape been asked for anew? */
+const still = (o, turn) => turn === o.turn && state.objects.includes(o);
+/** A finished shape goes to the engine. */
+async function shapeOf(o, buffer) {
+  const turn = o.turn, bytes = new Uint8Array(buffer.slice(0)), shape = await shapeIn(buffer);
+  coming.delete(shape.key);
+  if (!still(o, turn)) return false;
+  Object.assign(o, { shape, bytes, views: shape.views || [], plan: null, frame: null, laid: null, building: false });
+  return true;
+}
+/** The object is there: its dots, and one step of the history. */
+async function arrive(o, first) {
+  if (first) { place(o); if (o === me) paint(); }
+  tidy();
+  await lay({ play: [o] });
+  if (o === me && state.objects.length > 1) choose(o);
+  mark();
+  paint();
+}
+let bars = 0;
+async function build(o, first = false) {
+  if (!o.source) return;
+  const turn = ++o.turn, wanted = () => still(o, turn), bar = ++bars, tell = (text, share) => { if (bar === bars) busy(text, share); };
+  Object.assign(o, { building: true });
+  if (o === me) frame(false);
+  paint();
+  stage.scan(true);
+  tell('Building the shape', 0.02);
+  safe('wait', 'Building the shape…');
+  gate();
+  try {
+    const { job } = await (await api('/api/shape', { id: o.source, kind: o.kind, cut: o.cut, keep: state.objects.map((v) => v.source).filter(Boolean) })).json();
     let j;
     do {
-      await new Promise((r) => setTimeout(r, 350));
-      if (turn !== state.turn) return;
+      await sleep(350);
+      if (!wanted()) return;
       j = await (await api('/api/job/' + job)).json();
-      if (j.state === 'running') busy(j.step, j.share);
+      if (j.state === 'running') tell(j.step, j.share);
     } while (j.state === 'running');
     if (j.state === 'failed') throw new Error(j.error);
-    busy('Reading the shape', 1);
+    tell('Reading the shape', 1);
     const buffer = await (await api(j.shape)).arrayBuffer();
-    if (turn !== state.turn) return;
-    state.shape = await engine('shape', { buffer }, null, [buffer]);
-    state.views = state.shape.views || [];
-    if (state.edits.length) { state.edits = []; paintTools(); toast('This is a new shape, so what you drew by hand is gone.', true); }
-    laidFor = null;
-    if (first) Object.assign(state.set, fromPicture(state.shape.facts));
-    if (first) state.start = { ...state.set };
-    await change({}, { play: true });
-    if (state.kind === 'solid' && turn === state.turn) note('');
-    if (first && turn === state.turn && state.kind === 'relief' && state.views.length > 1) allRound();
+    if (!wanted() || !await shapeOf(o, buffer)) return;
+    if (o.edits.length) { o.edits = []; paintTools(); toast('This is a new shape, so what you drew by hand is gone.', true); }
+    if (first) { Object.assign(o.set, fromPicture(o.shape.facts)); o.start = same(o.set); }
+    if (o.kind === 'solid') o.note = '';
+    await arrive(o, first);
+    if (first && wanted() && o.kind === 'relief' && o.views.length > 1) allRound(o);
   } catch (e) {
-    if (turn !== state.turn) return;
-    busy('');
-    stage.scan(false);
-    if (state.shape) {                                        // keep what was there
-      state.kind = state.shape.kind;
-      document.querySelector(`[name=kind][value=${state.kind}]`).checked = true;
-      paint();
-      lay({ draft: false });
-    } else safe('bad', 'No shape yet.');
+    if (!wanted()) return;
+    o.building = false;
+    if (!building()) { busy(''); stage.scan(false); }
     toast(e.message);
+    if (o.shape) o.kind = o.shape.kind;                       // keep what was there
+    else if (state.objects.length > 1) { state.objects = state.objects.filter((v) => v !== o); if (me === o) choose(state.objects.at(-1), false); } else safe('bad', 'No shape yet.');
+    paint();
+    if (ready().length) lay({ draft: false });
   }
 }
 
 /** The start settings the picture itself asks for: how light it is, and how deep its subject is. */
-const fromPicture = ({ mean = 0.5, depth = START.depth } = {}) => ({ brightness: Math.max(-0.35, Math.min(0.4, (0.5 - mean) * 0.9)), depth: Math.min(0.8, Math.max(0.08, depth)) });
+const fromPicture = ({ mean = 0.5, depth = START.depth } = {}) => ({ brightness: Math.max(-0.35, Math.min(0.4, (0.5 - mean) * 0.9)), depth: Math.min(RANGE.depth[1], Math.max(RANGE.depth[0], depth)) });
 
 /** Several views were found or given: the relief of the front is there at once, the full 3D shape follows by itself. */
-function allRound() {
-  const found = state.views.map((v) => SIDES[v].toLowerCase()).join(', ');
-  if (!state.status.views) { note(`Found these views: ${found}. This relief uses the front. To build full 3D from all of them, run ./setup.sh --full3d in the app's folder.`); return; }
-  note(`Found these views: ${found}. Building full 3D from them now, which takes a few minutes. For the front relief, choose Photo relief.`);
-  document.querySelector('[name=kind][value=solid]').checked = true;
-  state.kind = 'solid';
-  state.set.layers = null;
-  paint();
-  build();
+function allRound(o) {
+  const found = o.views.map((v) => SIDES[v].toLowerCase()).join(', ');
+  if (!state.status.views) { o.note = `Found these views: ${found}. This relief uses the front. To build full 3D from all of them, run ./setup.sh --full3d in the app's folder.`; paint(); return; }
+  o.note = `Found these views: ${found}. Building full 3D from them now, which takes a few minutes. For the front relief, choose Photo relief.`;
+  o.kind = 'solid';
+  o.set.layers = null;
+  build(o);
 }
-/** A line under the picture, until the next picture. */
-function note(text) { $('note').textContent = text; $('note').hidden = !text; }
 const SIDES = { front: 'Front', left: 'Left side', back: 'Back', right: 'Right side', none: 'Not used' };
 function paintViews() {
-  const many = state.views?.length > 1;
-  $('views').hidden = !state.id || !state.status.views || !(many || state.kind === 'solid');
-  const key = [state.id, state.kind, ...(state.views || [])].join();
+  const o = me, many = o.views.length > 1;
+  $('views').hidden = !o.source || !state.status.views || !(many || o.kind === 'solid');
+  const key = [o.source, o.kind, ...o.views].join();
   if ($('views').hidden || $('views').dataset.key === key) return;      // painted already: sliders call this often
   $('views').dataset.key = key;
   $('views').firstElementChild.textContent = many ? 'Views of the subject. Correct a side if it is wrong.' : 'Full 3D guesses the sides it cannot see. More pictures make them true.';
   const row = $('views').querySelector('.row');
-  row.replaceChildren(...(many ? state.views : []).map((side, at) => {
+  row.replaceChildren(...(many ? o.views : []).map((side, at) => {
     const l = document.createElement('label'), img = new Image(), s = document.createElement('select');
     if (SITE) img.crossOrigin = 'anonymous';
-    img.src = `${APP}/api/view/${state.id}/${at}`; img.alt = '';
+    img.src = `${APP}/api/view/${o.source}/${at}`; img.alt = '';
     s.append(...Object.entries(SIDES).map(([v, t]) => new Option(t, v)));
     s.value = side; s.setAttribute('aria-label', `View ${at + 1} shows the`);
     s.addEventListener('change', async () => {
-      try { state.views = (await (await api('/api/side', { id: state.id, at, side: s.value })).json()).sides; paintViews(); build(); } catch (e) { toast(e.message); s.value = side; }
+      try { o.views = (await (await api('/api/side', { id: o.source, at, side: s.value })).json()).sides; build(o); } catch (e) { toast(e.message); s.value = side; }
     });
     l.append(img, s);
     return l;
   }));
-  $('b-side').hidden = state.views.length >= 6;
+  $('b-side').hidden = o.views.length >= 6;
 }
 $('b-side').addEventListener('click', () => $('side').click());
 $('side').addEventListener('change', async (e) => {
-  const files = [...e.target.files], id = state.id;
+  const files = [...e.target.files], o = me;
   e.target.value = '';
   if (!files.length) return;
   if (!files.every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
   try {
     let v;
-    for (const f of files) v = await (await api('/api/view/' + id, f, true)).json();
-    if (id !== state.id) return;
-    state.views = v.sides;
-    document.querySelector('[name=kind][value=solid]').checked = true;
-    state.kind = 'solid';
-    state.set.layers = null;
-    paint();
-    build();
+    for (const f of files) v = await (await api('/api/view/' + o.source, f, true)).json();
+    if (!state.objects.includes(o)) return;
+    o.views = v.sides;
+    o.kind = 'solid';
+    o.set.layers = null;
+    build(o);
   } catch (err) { toast(err.message); }
 });
 
 // Examples are finished shapes, on the website and in the app: nothing is converted.
-async function example(name) {
-  const turn = ++state.turn;
-  $('photo').firstElementChild.src = `example/${name}.jpg`;
-  Object.assign(state, { id: null, name, kind: 'relief', shape: null, views: [], set: { ...START, ...EXAMPLES[name] } });
-  state.start = { ...state.set };
-  note('');
-  document.querySelector('[name=kind][value=relief]').checked = true;
-  laidFor = null;
-  enter(true);
+async function example(name, more = false) {
+  if (more && full()) return;
+  state.turn++;
+  const o = object({ name: name[0].toUpperCase() + name.slice(1), building: true, set: { ...same(START), ...EXAMPLES[name] } }), turn = o.turn;
+  o.start = same(o.set);
+  enter(o, more ? 'add' : 'new');
   busy('Opening the example', 0.5);
+  gate();
   try {
-    const buffer = await loadShape(`example/${name}.bin`);
-    if (turn !== state.turn) return;
-    state.shape = await engine('shape', { buffer }, null, [buffer]);
-    limits();
-    paint();
-    await lay();
-  } catch (e) { stage.scan(false); toast(e.message); if (turn === state.turn) busy(''); }
+    const [buffer, photo] = await Promise.all([loadShape(`example/${name}.bin`), fetch(`example/${name}.jpg`).then((r) => r.blob())]);
+    o.photo = photo;
+    if (still(o, turn) && await shapeOf(o, buffer)) await arrive(o, true);
+  } catch (e) { stage.scan(false); toast(e.message); if (still(o, turn)) { o.building = false; busy(''); if (state.objects.length > 1) remove(o); } }
 }
 for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example));
 
@@ -603,7 +875,6 @@ async function connect() {
   holdOn();
   if (SITE) store('linked', true);
   paint();
-  document.querySelector('[name=kind][value=solid]').parentElement.title = state.status.solid ? '' : 'Not installed. Run ./setup.sh --full3d in the app\'s folder.';
   return true;
 }
 /** Before a picture is converted: on the website, wait until the app on this computer answers. False: the visitor gave up. */
@@ -627,8 +898,11 @@ async function reach(turn) {
 }
 $('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; });
 $('b-new').addEventListener('click', () => $('file').click());
-$('b-tries').addEventListener('click', () => location.reload());
-addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
+$('b-examples').addEventListener('click', async () => {
+  if (steps.length && !await ask('Leave this crystal?', 'What you have made is only kept if you save the project first.', [['Leave', true]])) return;
+  location.reload();
+});
+addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 // The ready prompts
 for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('click', async () => {
@@ -641,8 +915,8 @@ for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('
   box.scrollIntoView({ block: 'nearest' });
   try { await navigator.clipboard.writeText(box.value); toast('Copied. Change the words in [brackets] to your subject.', true); } catch { toast('Press Ctrl+C to copy the prompt.', true); }
 });
-addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); open(e.dataTransfer.files); });
-addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); open(f); } });
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); if (!document.querySelector('dialog[open]')) open(e.dataTransfer.files); });
+addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f && !document.querySelector('dialog[open]')) { e.preventDefault(); open(f); } });
 
 // ------------------------------------------------------------------------------------------------ files
 function download(blob, name) {
@@ -660,19 +934,19 @@ const HOW = {
 };
 /** The only measured speed found: 875 dots a second, xTool F2 Ultra UV (docs/RESEARCH.md). */
 const took = (n) => { const min = n / 875 / 60; return `about ${min < 1.5 ? 'a minute' : min < 90 ? `${Math.round(min)} minutes` : `${(min / 60).toFixed(1)} hours`} at 875 dots a second, as measured on an xTool F2 Ultra UV. Other lasers differ`; };
-let ready = null;
+let engraving = null;
 async function prepare() {
-  const format = $('format').value;
-  ready = null;
+  const format = $('format').value, list = ready();
+  engraving = null;
   $('s-save').disabled = true;
   $('s-check').textContent = 'Checking every dot…';
   $('s-check').className = '';
   try {
-    const r = await engine('file', { tone: tone(), format });
+    const r = await engine('file', { tones: tones(), format });
     if (format !== $('format').value) return;
-    const m = state.machine, p = state.plan, c = r.check;
+    const m = state.machine, c = r.check, g = state.check;
     if (!r.safe) { $('s-check').textContent = c.count ? `Not saved: ${c.tooClose.toLocaleString('en')} pairs of dots are too close, or dots are too near the glass. Use a smaller size.` : 'No dots are lit. Raise Dot count.'; $('s-check').className = 'warn'; return; }
-    const span = r.span.max.map((v, i) => (v - r.span.min[i]).toFixed(2)).join(' × ');
+    const span = r.span.max.map((v, i) => (v - r.span.min[i]).toFixed(2)).join(' × '), skin = Math.max(...list.map((o) => (o.plan.layers > 1 ? o.plan.skin : 0)));
     const s = safeFor(m), count = c.count.toLocaleString('en'), risk = r.over.length && `Past the safe limits: ${r.risky ? `${r.risky.toLocaleString('en')} pairs of dots are closer than ${s.limitXY} mm across and ${s.limitZ} mm along the beam` : `the dots come within ${c.wall.toFixed(1)} mm of the glass (safe: ${s.wall} mm)`}. The crystal may crack or turn cloudy.`;
     const mb = r.blob.size / 1e6, much = c.count / (r.block[0] * r.block[1] * r.block[2]) > 5 && 'Very many dots for this crystal: it may turn milky.', big = format === 'ply' && mb > 30 && `The file is ${Math.round(mb)} MB. Some users report that xTool Studio stops at 30 MB.`;
     $('s-check').textContent = [risk ? `${risk} Use a spare piece and low power.` : `Checked: all ${count} dots keep the gaps set for your machine.`, much, big].filter(Boolean).join(' ');
@@ -680,78 +954,150 @@ async function prepare() {
     $('s-sheet').textContent = [
       risk && `WARNING. ${risk} For a spare piece only.`,
       `Laser: ${m.type === 'uv' ? 'UV, 355 nm' : 'green, 532 nm'}.`,
-      `Crystal: ${blockName(r.block)} as it sits in the machine (width × depth × height).`,
-      `Place it: ${m.beam === 'z' ? 'on its back, so the front of the picture looks up at the laser.' : 'standing upright, front towards you.'}`,
-      `Zero point: ${m.origin === 'centre' ? 'middle of the crystal' : 'corner of the crystal'}. Units: mm.`,
+      `Crystal: ${blockName(r.block)} (width × height × depth of the picture).`,
+      list.length > 1 && `In it: ${list.map((o) => `${o.name}, ${mm(o.set.size)} mm`).join('; ')}.`,
+      'Lay the crystal on its back, so the front of the picture looks up at the laser. In any other position the gaps are not safe.',
+      'Zero point: middle of the crystal. Units: mm.',
       HOW[format],
       `Layer height: ${PLANE} mm, if your software asks. Every dot lies on such a layer, deepest first.`,
       `Laser dots: ${count}, all inside ${span} mm. If the laser software shows other measures or another count, stop.`,
-      `Gaps: ${p.gapXY.toFixed(3)} mm across, ${p.gapZ.toFixed(3)} mm along the beam. Skin: ${p.layers > 1 ? `${p.skin.toFixed(1)} mm deep${p.shells === p.layers ? `, in ${p.layers} layers` : ''}` : 'the outer layer only'}.`,
+      `Gaps: ${g.gapXY.toFixed(3)} mm across, ${g.gapZ.toFixed(3)} mm along the beam. Skin: ${skin ? `${list.length > 1 ? 'up to ' : ''}${skin.toFixed(1)} mm deep` : 'the outer layer only'}.`,
       `Time: ${took(c.count)}.`,
-      'Do not scale or turn this file there. For another size, change Size here and save again.',
+      'Do not scale or turn this file there. For another size, change it here and save again.',
       'These are true positions inside the glass: set the glass index (K9: about 1.5) once, in the laser software only.',
       'Clean the glass. Try low pulse energy on a spare piece first.'].filter(Boolean).join('\n');
-    ready = { blob: r.blob, name: `${state.name}-${mm(state.set.size)}mm${risk ? '-past-safe-limits' : ''}.${format}` };
+    engraving = { blob: r.blob, name: `${fileName()}-${list.length > 1 ? `${state.block.map(mm).join('x')}` : mm(list[0].set.size)}mm${risk ? '-past-safe-limits' : ''}.${format}` };
     $('s-save').disabled = false;
   } catch (e) { $('s-check').textContent = e.message; $('s-check').className = 'warn'; }
 }
+const fileName = () => ready().slice(0, 3).map((o) => o.name).join('-').replace(/[^\p{L}\p{N} ._-]+/gu, '').slice(0, 80) || 'crystal';
 $('b-save').addEventListener('click', () => { $('s-sheet').textContent = ''; $('d-save').showModal(); prepare(); });
 $('format').addEventListener('change', prepare);
-$('s-save').addEventListener('click', () => { if (ready) download(ready.blob, ready.name); });
+$('s-save').addEventListener('click', () => { if (engraving) download(engraving.blob, engraving.name); });
 $('s-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('s-sheet').textContent); $('s-copy').textContent = 'Copied'; } catch { $('s-copy').textContent = 'Could not copy'; }
   setTimeout(() => { $('s-copy').textContent = 'Copy sheet'; }, 1800);
 });
 
+// A project: the crystal, every object with its shape, place, settings and strokes. Laser settings belong to the computer and stay out of it.
+const APP_NAME = 'Atoms 3d Converter';
+$('p-save').addEventListener('click', async () => {
+  busy('Saving the project', 0.5);
+  try {
+    const objects = await Promise.all(ready().map(async (o) => ({ name: o.name, kind: o.shape.kind, bytes: o.bytes, photo: o.photo && new Uint8Array(await o.photo.arrayBuffer()), photoType: o.photo?.type,
+      set: o.set, start: o.start, want: o.want, auto: o.auto, share: o.share, edits: o.edits })));
+    download(await pack({ app: APP_NAME, version: 1, block: state.block, over: state.over, me: ready().indexOf(me), objects }), `${fileName()}.atoms`);
+  } catch (e) { toast(e.message); }
+  unbusy(500);
+});
+/** A file from any Load button, or dropped on the page: a project, or laser settings. */
+async function load(file) {
+  if (!file) return;
+  try {
+    const [a, b] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    if (a === 0x1f && b === 0x8b) { await openProject(file); return; }
+    let got = null;
+    try { got = JSON.parse(await file.text()); } catch { /* something else */ }
+    if (!SAFE[got?.laser?.type]) throw new Error('This file is neither a project nor laser settings of this app.');
+    setMachine(clean(got.laser));
+    showMachine();
+    toast('The laser settings are loaded.', true);
+  } catch (e) { busy(''); toast(e.message); }
+}
+/** Settings from a file: only what the page knows, inside what its controls allow. */
+function tame(raw, base) {
+  const s = same(base), num = (k, a, b) => { if (Number.isFinite(raw?.[k])) s[k] = Math.min(b, Math.max(a, raw[k])); };
+  num('size', 0.1, CRYSTAL.most); num('depth', ...RANGE.depth); num('width', ...RANGE.width); num('deep', ...RANGE.deep); num('turn', -180, 180); num('dots', 0, state.machine.free ? DOTS.most : DOTS.safe);
+  num('contrast', -2, 3); num('sculpt', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('dark', -1, 1); num('brightness', -1, 1);
+  s.layers = Number.isInteger(raw?.layers) ? Math.min(LAYERS.most, Math.max(1, raw.layers)) : null;
+  s.rear = Boolean(raw?.rear);
+  for (const [k, n, most] of [['light', 2, 0.98], ['at', 3, CRYSTAL.most]]) if (Array.isArray(raw?.[k]) && raw[k].length === n && raw[k].every((v) => Math.abs(v) <= most)) s[k] = [...raw[k]];
+  return s;
+}
+async function openProject(file) {
+  if (state.objects.length && !await ask('Open this project?', 'It takes the place of the crystal you have now.', [['Open the project', true]])) return;
+  busy('Opening the project', 0.2);
+  const p = await unpack(file), list = Array.isArray(p.objects) ? p.objects.slice(0, MOST) : [];
+  if (p.app !== APP_NAME || !list.length || !list.every((o) => o.bytes instanceof Uint8Array)) throw new Error('This is not a project file of this app.');
+  if (p.version !== 1) throw new Error('This project was made with a newer version of the app.');
+  state.turn++;
+  const sides = Array.isArray(p.block) && p.block.length === 3 && p.block.every((v) => v > 0) ? p.block : CRYSTAL.start, shapes = new Map(), made = [];
+  for (const [i, raw] of list.entries()) {                    // the shapes first: a broken file changes nothing
+    if (!shapes.has(raw.bytes)) shapes.set(raw.bytes, await shapeIn(raw.bytes.slice().buffer));
+    const shape = shapes.get(raw.bytes), start = tame(raw.start, START), edits = Array.isArray(raw.edits) ? raw.edits : [];
+    strokesFrom(Math.max(0, ...edits.map((e) => e.id || 0)));
+    made.push(object({ name: String(raw.name ?? 'object').slice(0, 120), photo: raw.photo instanceof Uint8Array ? new Blob([raw.photo], { type: /^image\/[\w.+-]+$/.test(raw.photoType) ? raw.photoType : 'image/webp' }) : null, kind: shape.kind, shape, bytes: raw.bytes, start,
+      set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 1 ? raw.share : 0.5, edits }));
+    busy('Opening the project', 0.2 + (0.6 * (i + 1)) / list.length);
+  }
+  const least = leastSide();
+  state.block = sides.map((v) => Math.min(CRYSTAL.most, Math.max(least, v)));
+  state.over = p.over !== false;
+  for (const [i, o] of made.entries()) enter(o, i ? 'add' : 'new');
+  for (const s of shapes.values()) coming.delete(s.key);
+  for (const o of made) fitIn(o);
+  choose(made[p.me] ?? made[0], false);
+  await lay({ play: made });
+  now = null; steps.length = undone.length = 0;
+  mark();
+  paint();
+}
+for (const id of ['p-load', 'm-load', 'start-load']) $(id).addEventListener('click', () => $('loads').click());
+$('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; load(f); });
+
 // ------------------------------------------------------------------------------------------------ the machine
-/** A machine kept by an earlier version has no laser type. Limits it had below the safe ones stay, but are marked as such. */
+/** Laser settings from a file or an earlier visit: only what the page knows, inside what its fields allow. */
+function clean(raw) {
+  const type = SAFE[raw?.type] ? raw.type : 'green', s = SAFE[type], num = (v, a, b, or) => (v >= a && v <= b ? +v : or);
+  return keep({ ...MACHINE, type, free: Boolean(raw?.free), limitXY: num(raw?.limitXY, 0.02, 0.5, s.limitXY), limitZ: num(raw?.limitZ, 0.02, 1, s.limitZ), wall: num(raw?.wall, 1, 20, s.wall) });
+}
+/** What this browser remembers. A machine kept by an early version has no laser type: limits it had below the safe ones stay, but are marked as such. */
 function known(old) {
-  const m = { ...MACHINE, ...old };
-  if (!SAFE[m.type]) m.type = 'green';
-  const s = safeFor(m);
-  return old.type ? keep(m) : { ...m, free: m.limitXY < s.limitXY || m.limitZ < s.limitZ || m.wall < s.wall };
+  if (old.type || !Object.keys(old).length) return clean(old);
+  const m = clean({ ...MACHINE, ...old, type: 'green', free: true }), s = SAFE.green;
+  return { ...m, free: m.limitXY < s.limitXY || m.limitZ < s.limitZ || m.wall < s.wall };
 }
 function showMachine() {
   const m = state.machine;
   $('m-type').value = m.type; $('m-hold').checked = !m.free;
-  $('m-xy').value = m.limitXY; $('m-z').value = m.limitZ; $('m-wall').value = m.wall; $('m-beam').value = m.beam; $('m-origin').value = m.origin; $('m-area').value = m.area.join(' x ');
+  $('m-xy').value = m.limitXY; $('m-z').value = m.limitZ; $('m-wall').value = m.wall;
   noteMachine();
 }
 function noteMachine(raised) {
-  const type = $('m-type').value, s = SAFE[type], on = $('m-hold').checked, values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
+  const { type, free } = state.machine, s = SAFE[type], values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
   const from = type === 'uv' ? 'From what makers and users of UV lasers report, not from a laboratory test' : 'From a laboratory test on BK7 crystal glass';
-  $('m-note').className = on ? 'hint' : 'risk';
-  for (const [id, least] of [['m-xy', s.limitXY], ['m-z', s.limitZ], ['m-wall', s.wall]]) $(id).classList.toggle('under', !on && +$(id).value < least);
-  $('m-note').textContent = on ? `${raised ? 'Raised to the safe limit. ' : ''}Safe for this laser: ${values}. ${from}. Wider is always fine.`
-    : `Safe limits are off. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`;
+  $('m-note').className = free ? 'risk' : 'hint';
+  for (const [id, least] of [['m-xy', s.limitXY], ['m-z', s.limitZ], ['m-wall', s.wall]]) $(id).classList.toggle('under', free && +$(id).value < least);
+  $('m-note').textContent = free ? `Safe limits are off. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`
+    : `${raised ? `${raised} ` : ''}Safe for this laser: ${values}. ${from}. Wider is always fine.`;
   $('m-gaps').textContent = type === 'uv' ? '0.04 to 0.10 mm' : '0.07 to 0.14 mm';
 }
-function readMachine() {
-  const s = SAFE[$('m-type').value], num = (id, a, b, or) => { const v = parseFloat($(id).value); return v >= a && v <= b ? v : or; };
-  const area = $('m-area').value.split(/[x×,\s]+/i).map(Number).filter((v) => v >= 50 && v <= 300);
-  return keep({ type: $('m-type').value, free: !$('m-hold').checked, limitXY: num('m-xy', 0.02, 0.5, s.limitXY), limitZ: num('m-z', 0.02, 1, s.limitZ), wall: num('m-wall', 1, 20, s.wall),
-    beam: $('m-beam').value, origin: $('m-origin').value, area: area.length === 3 ? area : state.machine.area });
+/** New laser settings count at once, for every object in the crystal. */
+function setMachine(m) {
+  const old = JSON.stringify(state.machine), most = Math.max(1, (Math.min(...state.block) - 10) / 2);      // something has to fit between the walls
+  state.machine = { ...m, wall: Math.min(m.wall, Math.max(most, m.free ? 0 : SAFE[m.type].wall)) };
+  store('machine', state.machine);
+  if (JSON.stringify(state.machine) === old) return;
+  if (!state.machine.free) for (const o of state.objects) o.set.dots = Math.min(DOTS.safe, o.set.dots);
+  for (const o of ready()) fitIn(o);
+  if (box.on) stage.setRoom(safeIn());
+  change({});
+  mark();
 }
-$('m-type').addEventListener('change', () => { state.machine = { ...readMachine(), ...SAFE[$('m-type').value], free: false }; showMachine(); });
+$('m-type').addEventListener('change', () => { setMachine(clean({ type: $('m-type').value })); showMachine(); });
 for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('change', () => {
-  const typed = ['m-xy', 'm-z', 'm-wall'].map((k) => +$(k).value), m = readMachine(), now = [m.limitXY, m.limitZ, m.wall];
-  state.machine = m;
+  const asked = { type: $('m-type').value, free: !$('m-hold').checked, limitXY: +$('m-xy').value, limitZ: +$('m-z').value, wall: +$('m-wall').value };
+  setMachine(clean(asked));
+  const m = state.machine;
   showMachine();
-  noteMachine(typed.some((v, i) => v < now[i]));
+  noteMachine(asked.limitXY < m.limitXY || asked.limitZ < m.limitZ || asked.wall < m.wall ? 'Raised to the safe limit.' : asked.wall > m.wall ? `At most ${mm(m.wall)} mm in this crystal, so that something still fits.` : '');
 });
 $('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
-$('m-reset').addEventListener('click', () => { const type = $('m-type').value; state.machine = { ...MACHINE, type, ...SAFE[type] }; showMachine(); });
-$('m-ok').addEventListener('click', () => $('d-machine').close());
-$('m-test').addEventListener('click', async () => { state.machine = readMachine(); const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
-$('d-machine').addEventListener('close', () => {
-  const before = JSON.stringify(stored('machine', MACHINE));
-  state.machine = readMachine();
-  store('machine', state.machine);
-  fillBlocks();
-  if (Array.isArray(state.set.block) && state.set.block.some((v, i) => v > largest(state.machine)[i])) state.set.block = 'auto';
-  if (!state.machine.free) state.set.dots = Math.min(DOTS.safe, state.set.dots);
-  if (state.shape && before !== JSON.stringify(state.machine)) { laidFor = null; change({}); } else paint();
+$('m-save').addEventListener('click', () => {
+  const { type, free, limitXY, limitZ, wall } = state.machine;
+  download(new Blob([JSON.stringify({ app: APP_NAME, laser: { type, free, limitXY, limitZ, wall } }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
 });
+$('m-test').addEventListener('click', async () => { const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 
 // ------------------------------------------------------------------------------------------------ start
 /** Before the first picture: an atom made of dots in the glass. */
@@ -771,8 +1117,9 @@ function atom() {
   }
   return { count: rank.length, xyz: Float32Array.from(xyz), normal: Int8Array.from(normal), lum: Uint8Array.from(lum), rank: Float32Array.from(rank) };
 }
-fillBlocks();
+arrange();
 paint();
+paintTools();
 stage.setBlock([60, 80, 50], true);
 stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
 stage.setDots(atom(), true);

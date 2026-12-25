@@ -4,13 +4,12 @@
 // A crystal that lies on its back keeps the picture's axes (its front looks up at the laser); one that stands is turned.
 import { PLANE } from './auto.js';
 
-/** Dots in machine axes, deepest first, so the beam never has to pass through dots it has already made. */
-export function machineDots(dots, pick, { beam, origin, block }) {
-  const n = pick.length, xyz = new Float32Array(n * 3), stand = beam === 'y';
-  const size = stand ? [block[0], block[2], block[1]] : block, o = origin === 'corner' ? size.map((v) => v / 2) : [0, 0, 0];
+/** Dots in machine axes, 0 in the middle of the crystal, deepest first, so the beam never has to pass through dots it has already made. pick: which (all, if null). */
+export function machineDots(dots, pick, { beam, block }) {
+  const n = pick?.length ?? dots.xyz.length / 3, xyz = new Float32Array(n * 3), stand = beam === 'y', size = stand ? [block[0], block[2], block[1]] : block;
   for (let i = 0; i < n; i++) {
-    const a = pick[i] * 3, x = dots.xyz[a], y = dots.xyz[a + 1], z = dots.xyz[a + 2];
-    xyz[i * 3] = x + o[0]; xyz[i * 3 + 1] = (stand ? -z : y) + o[1]; xyz[i * 3 + 2] = (stand ? y : z) + o[2];
+    const a = (pick ? pick[i] : i) * 3, x = dots.xyz[a], y = dots.xyz[a + 1], z = dots.xyz[a + 2];
+    xyz[i * 3] = x; xyz[i * 3 + 1] = stand ? -z : y; xyz[i * 3 + 2] = stand ? y : z;
   }
   // layer by layer from the bottom up (the focus moves once for each layer); in a layer, rows of 1 mm run back and forth (short moves for the mirrors)
   const slice = new Int32Array(n), row = new Int32Array(n), order = new Uint32Array(n);

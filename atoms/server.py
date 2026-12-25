@@ -84,9 +84,10 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
         if not out.exists():
             tell("Waiting for the graphics card" if gpu.locked() else "Finding the subject", 0.02)
             with gpu:
+                solid.fresh()
+                job["busy"] = True
                 if job.get("dropped"):
                     raise solid.SolidError("Stopped.")
-                solid.fresh()
                 tell("Finding the subject", 0.05)
                 out = file()                                        # the views this shape is made from
                 if kind == "relief" and not cut:
@@ -120,15 +121,17 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
         job.update(state="failed", error="Something went wrong while building the shape. The terminal has the details.")
 
 
-def start_job(pid: str, kind: str, cut: bool) -> str:
+def start_job(pid: str, kind: str, cut: bool, keep: list[str] = ()) -> str:
+    """keep: the other pictures in the crystal. A long job for any other picture, or for this one, is not wanted any more."""
     for k in [k for k, j in jobs.items() if j["state"] != "running" and time.time() - j["at"] > 3600]:
         jobs.pop(k, None)
-    for j in jobs.values():                 # one person, one picture: a new wish replaces a long job
-        if j["state"] == "running" and j["kind"] == "solid":
+    for j in jobs.values():
+        if j["state"] == "running" and j["kind"] == "solid" and (j["of"] == pid or j["of"] not in keep):
             j["dropped"] = True
-            solid.drop()
+            if j.get("busy"):
+                solid.drop()
     jid = secrets.token_hex(8)
-    jobs[jid] = {"state": "running", "kind": kind, "step": "Starting", "share": 0, "at": time.time()}
+    jobs[jid] = {"state": "running", "kind": kind, "of": pid, "step": "Starting", "share": 0, "at": time.time()}
     threading.Thread(target=shape_job, args=(jobs[jid], pid, kind, cut), daemon=True).start()
     return jid
 
@@ -328,7 +331,8 @@ class Handler(BaseHTTPRequestHandler):
             kind = d.get("kind")
             if kind not in ("relief", "solid"):
                 raise Refused(400, "Unknown kind of shape.")
-            return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)))})
+            keep = d.get("keep")
+            return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)), keep if isinstance(keep, list) else ())})
         raise Refused(404, "Not found.")
 
 

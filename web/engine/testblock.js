@@ -18,8 +18,7 @@ export function testBlock(machine) {
     const d = layDots(mesh, { gapXY: gap, gapZ: along / 1.001, beam: 'z', shells: 4, layerGap: 1.001, inward: 'back', plane: PLANE, seed: k + 1 });
     const all = Array.from(d.xyz);
     for (let m = 0; m <= k; m++) for (let s = 0; s < 8; s++) all.push(x - h + m * 1.1 + 0.2, -h - 1.2 - s * 0.15, 0);   // 1 to 6 marks under it
-    const xyz = Float32Array.from(all), pick = Uint32Array.from({ length: xyz.length / 3 }, (_, i) => i);
-    runs.unshift(machineDots({ xyz }, pick, { beam: 'z', origin: machine.origin, block }).xyz);   // always lies on its back
+    runs.unshift(machineDots({ xyz: Float32Array.from(all) }, null, { beam: 'z', block }).xyz);
     patches.push({ marks: k + 1, gap, along: +along.toFixed(2), dots: d.count });
   });
   const xyz = new Float32Array(runs.reduce((n, r) => n + r.length, 0));

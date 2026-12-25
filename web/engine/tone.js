@@ -15,7 +15,7 @@ const MARK = 0.4;                                             // light a full ma
  *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
  *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
  *      steep walls are thinned, for shapes seen from all sides (edge-on, their dots pile up into a bright outline);
- *      rear 0..1: how much is thinned of what other parts hide from the front, so it does not show through them }
+ *      rear, over 0..1: how much is thinned of what other parts of the object (rear) or other objects (over) hide from the front }
  */
 export function toneUniforms(s) {
   let [x, y] = s.light;
@@ -23,9 +23,10 @@ export function toneUniforms(s) {
   if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
   return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness,
     dark: 0.35 * (s.dark ?? 0), cloth: MARK * (s.texture ?? 0), folds: MARK * (s.folds ?? 0), fill: s.fill ?? 1,
-    level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
+    level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0, over: s.over ?? 0 };
 }
 
+/** hid: the dot's state (scene.js): 1 hidden by its own object, 2 by another one, 3 by both. */
 export function density(lum, nx, ny, nz, u, hid = 0, texture = 0, folds = 0) {
   const d = Math.max(0, (nx * u.lamp[0] + ny * u.lamp[1] + nz * u.lamp[2]) * 0.6 + 0.4);
   const mix = Math.min(1, u.sculpt), hard = Math.max(0, u.sculpt - 1), soft = 0.12 + 0.98 * d * d;
@@ -34,11 +35,11 @@ export function density(lum, nx, ny, nz, u, hid = 0, texture = 0, folds = 0) {
   t += u.dark * Math.max(0, 1 - t) ** 2 + u.cloth * texture + u.folds * folds;       // `dark` fades out towards the light parts
   t = Math.min(1, Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift));
   const share = Math.min(1, (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level);
-  return (u.fill < 1 ? share * u.fill : 1 - Math.pow(1 - share, u.fill)) * (1 - u.limb * (1 - Math.abs(nz))) * (1 - u.rear * hid);
+  return (u.fill < 1 ? share * u.fill : 1 - Math.pow(1 - share, u.fill)) * (1 - u.limb * (1 - Math.abs(nz))) * (1 - Math.max(hid & 1 ? u.rear : 0, hid & 2 ? u.over : 0));
 }
 
 export const GLSL = /* glsl */ `
-  uniform vec3 lamp; uniform float sculpt, gain, lift, dark, cloth, folds, fill, level, curve, limb, rear;
+  uniform vec3 lamp; uniform float sculpt, gain, lift, dark, cloth, folds, fill, level, curve, limb, rear, over;
   float density(float lum, vec3 n, float hid, vec2 mark) {
     float d = max(0.0, dot(n, lamp) * 0.6 + 0.4);
     float mx = min(1.0, sculpt), hard = max(0.0, sculpt - 1.0), soft = 0.12 + 0.98 * d * d;
@@ -47,9 +48,9 @@ export const GLSL = /* glsl */ `
     t += dark * max(0.0, 1.0 - t) * max(0.0, 1.0 - t) + dot(vec2(cloth, folds), mark);
     t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
     float share = min(1.0, (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level);
-    return (fill < 1.0 ? share * fill : 1.0 - pow(1.0 - share, fill)) * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
+    return (fill < 1.0 ? share * fill : 1.0 - pow(1.0 - share, fill)) * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - max(rear * mod(hid, 2.0), over * mod(floor(hid * 0.5), 2.0)));
   }
-  bool shows(float rank, float share, vec2 edit) { return rank < edit.x * share + edit.y * min(1.0, fill); }`;
+  bool shows(float rank, float share, vec2 edit, float hid) { return hid < 3.5 && rank < edit.x * share + edit.y * min(1.0, fill); }`;
 
 /** A full 3D shape is looked at from all round: its back takes the lamp as its front does, without a seam at the sides. */
 export function bothSides(dots) {
@@ -75,11 +76,12 @@ export function hiddenDots({ count, xyz }, cell, slack) {
   return out;
 }
 
-/** The dots that show: indices into the laid set. `edit`: what was changed by hand (edit.js); GLSL has the same rule in `shows`. */
+/** The dots that show: indices into the laid set. `hidden`: the state of each (scene.js). `edit`: what was changed by hand (edit.js); GLSL has the same rule in `shows`. */
 export function shown(dots, s) {
   const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden, mark: K, edit: E } = dots, full = Math.min(1, u.fill);
   let n = 0;
   for (let i = 0; i < dots.count; i++) {
+    if (hidden && hidden[i] > 3) continue;                    // not there: another object's dots are too near
     const share = density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 2] / 127 : 0, K ? K[i * 2 + 1] / 127 : 0);
     if (rank[i] < (E ? (E[i * 2] * share + E[i * 2 + 1] * full) / 255 : share)) out[n++] = i;
   }

@@ -24,7 +24,7 @@ const asText = (parts) => Buffer.concat(parts.map(Buffer.from)).toString();
 test('files: every kind holds the same dots, in millimetres, layer by layer from the deepest', () => {
   for (const beam of ['z', 'y']) {
     const { dots, plan } = make(bump(), { size: 20 }, { ...MACHINE, beam }), pick = shown(dots, tone), n = pick.length;
-    const m = machineDots(dots, pick, { beam, origin: 'centre', block: plan.block }).xyz.map((v) => Math.round(v * 1000) / 1000), numbers = (s) => s.map(Number);
+    const m = machineDots(dots, pick, { beam, block: plan.block }).xyz.map((v) => Math.round(v * 1000) / 1000), numbers = (s) => s.map(Number);
     for (let i = 2; i < m.length; i += 3) {
       assert.ok(Math.abs(m[i] / PLANE - Math.round(m[i] / PLANE)) < 1e-3, `${m[i]} mm is between two layers`);
       assert.ok(i < 5 || m[i] >= m[i - 3], 'never back to a deeper layer');
@@ -47,19 +47,18 @@ test('files: every kind holds the same dots, in millimetres, layer by layer from
   }
   assert.deepEqual(Object.keys(FILES), ['ply', 'stl', 'dxf', 'xyz']);
 });
-test('a standing crystal is turned, not mirrored; a corner origin has no negative numbers', () => {
+test('a standing crystal is turned, not mirrored', () => {
   const dots = { xyz: Float32Array.from([1, 2, 3]) }, one = Uint32Array.from([0]), block = [50, 80, 40];
-  const s = machineDots(dots, one, { beam: 'y', origin: 'centre', block });
+  const s = machineDots(dots, one, { beam: 'y', block });
   assert.deepEqual([...s.xyz], [1, -3, 2]);                   // right stays right, up is up, the front looks at the operator
   assert.deepEqual(s.block, [50, 40, 80]);
-  assert.deepEqual([...machineDots(dots, one, { beam: 'y', origin: 'corner', block }).xyz], [26, 17, 42]);
 });
 test('the test crystal: six patches, widest first, all inside the glass', () => {
   for (const type of ['green', 'uv']) {
-    const t = testBlock({ ...MACHINE, type, origin: 'corner' });
+    const t = testBlock({ ...MACHINE, type });
     assert.deepEqual(t.patches.map((p) => p.gap), GAPS[type]);
-    assert.ok(t.xyz[0] > 60, 'starts at the widest patch, on the right');
-    for (let i = 0; i < t.xyz.length; i++) assert.ok(t.xyz[i] >= 4 && t.xyz[i] <= t.block[i % 3] - 4);
+    assert.ok(t.xyz[0] > 20, 'starts at the widest patch, on the right');
+    for (let i = 0; i < t.xyz.length; i++) assert.ok(Math.abs(t.xyz[i]) <= t.block[i % 3] / 2 - 4);
   }
 });
 test('fading the back of a full 3D shape thins only what the front hides', () => {

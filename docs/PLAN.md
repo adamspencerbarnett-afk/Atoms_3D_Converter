@@ -9,13 +9,17 @@ One screen. The crystal fills it; controls sit around it.
 
 1. **Drop a picture.** The app cuts out the subject and builds the shape (relief: seconds; full 3D: minutes).
 2. **Look.** The dots glow inside a glass block that can be turned.
-3. **Adjust**, if wanted: Size, Width, Depth, Crystal, Dot count, Contrast, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
+3. **Say how big the glass is.** It starts at 50 x 50 x 50 mm; click a number and type.
+4. **Add more objects** with **+**, then move, resize, stretch and turn each by its box (section 10).
+5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
    Clothing and texture, Folds and edges, Dark parts, Fade the back. Each says in a few words what it does.
    **Erase** and **Add dots** change single places of the figure by hand.
-4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
+6. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet. **Save** and **Load** keep the crystal
+   itself as a project.
 
-Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, wall margin, how the crystal lies,
-work area, zero point. Nobody needs it on a normal day.
+Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, clear distance to the glass, the test crystal,
+and Load and Save for these numbers. What the crystal is, is said on the main screen only: a work area, a zero point and a position of the crystal in the
+machine were taken out, because they could contradict it. The crystal always lies on its back and zero is its middle; the setup sheet says so.
 
 ## 2. Vendor steps and who does them now
 | Vendor step | Here |
@@ -27,7 +31,7 @@ work area, zero point. Nobody needs it on a normal day.
 | Resize without cracking | automatic: dots are **laid again in millimetres**, never scaled |
 | Light, brightness, contrast | automatic start from the picture, then controls named after what they do |
 | Pick layers and spacing | automatic from size, dot count and the machine's limits; skin thickness by hand if wanted |
-| Fit the block, keep the margin | automatic |
+| Fit the block, keep the margin | the user types the crystal; objects cannot leave the clear distance to its walls |
 | Check and export | automatic check, then PLY, STL dots, DXF dots or XYZ, and a setup sheet |
 
 ## 3. Architecture
@@ -36,13 +40,14 @@ work area, zero point. Nobody needs it on a normal day.
  ┌──────────────────────────────────────┐  picture     ┌──────────────────────────────────┐
  │ app.js      state, controls          │ ───────────► │ server.py    127.0.0.1 only, jobs │
  │ stage.js    crystal view (Three.js)  │ ◄─────────── │ pictures.py  cut out, relief      │
- │                                      │              │ views.py     front, side, back    │
+ │ box.js      an object's box          │              │ views.py     front, side, back    │
  │ engine/     no page, no server:      │  shape       │ solid.py     full 3D (ComfyUI)    │
  │   shape.js  grid or mesh -> mm       │              │                                  │
  │   marks.js  texture, folds           │              └──────────────────────────────────┘
  │   auto.js   size -> gaps, layers     │
  │   dots.js   surface -> safe dots     │
  │   tone.js   light -> which dots show │
+ │   scene.js  several objects as one   │
  │   files.js  dots -> PLY STL DXF XYZ  │
  └──────────────────────────────────────┘
 ```
@@ -136,8 +141,8 @@ correct a side. The relief of the front appears first; full 3D follows from all 
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
 - All dots lie on flat layers 0.04 mm apart along the beam (`PLANE`), the layer height xTool Studio starts with. They are put there before the gap
   check, so the rule still holds. Reasons and file types: [RESEARCH.md](RESEARCH.md#files).
-- Block: the smallest usual block that keeps the wall margin (the laser's own, or 5 % of the side, whichever is more), or the
-  user's own block, which then limits the size.
+- Block: the user's crystal, 20 to 300 mm a side. The clear distance under Machine is kept exactly, and the largest size follows from it. (An earlier
+  version also kept 5 % of the side and chose the block itself: nobody could see that rule, and people already own their glass.)
 
 ## 5. The knobs
 Brightness in glass is the number of dots and nothing else. So every knob answers one of two questions: how many dots, or where they go.
@@ -190,7 +195,7 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | Test crystal: wrong zero point, order and advice | same path as real files, widest patch first, "enter the next wider gap" |
 | Shells leave thin parts | thickness measured per point |
 | Brightness changes with size | sparse sizes light a larger share, dense ones thin out the middle tones; a note when a size looks faint |
-| Tall machines unusable standing | work area in machine axes, turned with the crystal |
+| Tall machines unusable standing | first a work area and a standing crystal; both gone again: the crystal always lies on its back, the sheet gives the measures |
 | Laser software may change the file | DXF names its unit; sheet lists measures and one-time glass correction |
 | STL has no checked dots | meshes are not saved. STL dots came back later as one tiny triangle for each checked dot |
 | Broken meshes hang the engine | such spots are skipped; bad numbers and cut-off dots fail the check |
@@ -198,23 +203,35 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | Ten controls | the key ones in one column, the rest under Advanced settings, each with a line saying what it does |
 | Leave full 3D out | kept, as an optional install: it was asked for, and runs separately |
 
-## 10. Next: layered scenes
-**What it is.** In many shop crystals several things stand at different depths: a name in front of a couple, a heart around them, a
-skyline behind. The makers' tools do it by **composing**: each object is its own shape, placed left, right, nearer or farther
-in one block, and everything is saved as one set of dots ([sources](RESEARCH.md#layered-scenes)). The AI does not make the
-layers; it makes the objects. So one picture per object works best, not one picture with everything in it.
+## 10. Several objects in one crystal
+In many shop crystals several things stand at different depths: a couple, a pet beside them, a skyline behind. The makers' tools do it by
+**composing**: each object is its own shape, placed in one block, and everything is saved as one set of dots ([sources](RESEARCH.md#layered-scenes)).
+So does this app: one picture for each object works best, not one picture with everything in it.
 
-**How this app will do it**
-1. **Objects list.** "Add an object": another picture (relief or full 3D), a line of text, or a flat backdrop. Each has size,
-   place, turn and brightness. Drag it in the crystal.
-2. **One set of dots.** All objects go through `layDots` together, so the gap rule also holds between two objects. Nothing new is
-   needed for safety, and `checkDots` stays the judge.
-3. **Front stays readable.** Dots are see-through, so what is behind shines through. `hiddenDots` ("Fade the back") already thins what the
-   front covers; it will work across objects.
-4. **Inside another object** (a ship in a bottle, a heart in a chest): the outer one becomes a sparse shell, about a quarter of its dots, the inner one
-   stays dense. "See-through" is one switch on the outer object.
-5. **Help from AI, later.** Split one picture into its objects with a segmentation model, and use the depth reading to place them. The prompt for the user stays simple: the same light and style for each object, one object per picture.
+### What the user does
+- **+** adds a picture, an example, or a copy. A new object goes to a free place on the same floor and gets a size that fits.
+- A click on an object, or on its small picture, chooses it: it gets a box, and the panel shows its settings. Drag inside the box: move. A corner: resize.
+  An edge: change one measure while the opposite side stays. The round handle: turn. Thin lines show the clear distance to the glass and turn amber where
+  the object touches it; it cannot go farther. Guides help to line it up with the middle, another object or its floor.
+- Seen from the side, the same drags move an object nearer or farther. **Near/far** does it from the front. Arrow keys move it by 0.5 mm, Delete takes it out.
+- Undo and redo take back whole steps, also of the crystal's size.
 
-Order of work: 1 to 3 with pictures, then text and backdrop, then see-through shells, then the automatic split.
+### How it stays safe (`scene.js`)
+1. Every object is laid by itself, around its own middle, with its turn. Its place is a whole number of 0.04 mm steps, so its dots stay on the machine's layers
+   and **moving it needs no new dots**.
+2. `compose` then puts the objects together in order. A dot closer than the gaps to a dot of an earlier object is left out, whatever the light says, so the gap
+   rule also holds between objects and inside each other. The status line says how many went.
+3. A dot past the clear distance to the glass is left out too. The box never lets it come to that; this is for a crystal that is made smaller.
+4. `checkDots` measures the dots of all objects together, on the screen and again for the file.
+5. "Fade what stands behind another object" thins what the front covers, because dots are see-through. It only takes dots away.
 
-**Open:** no source gives a tested distance between objects, so the first test block should hold two flat patches at 1, 2, 3 and 5 mm.
+A dot therefore has a state: hidden by its own object (1), behind another one (2), left out (4). 1 and 2 are matters of light; 4 is final.
+
+### Projects (`project.js`)
+A project file holds the crystal, the shapes, small pictures, places, settings and strokes. Laser settings are not in it: they belong to the computer, and
+**Machine** saves them on their own. An opened object is a finished shape; to build it another way, its picture must be added again.
+
+### Next
+Text (names, dates) as an object; importing 3D files; a see-through outer object (a ship in a bottle); splitting one picture into its objects.
+
+**Open:** no source gives a tested distance between objects, only between dots. The first test block could hold two flat patches at 1, 2, 3 and 5 mm.

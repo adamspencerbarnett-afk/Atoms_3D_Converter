@@ -15,7 +15,12 @@ every dot before it lets you save.
 ## What it does
 - **Photo relief** (about 12 s): the front of the subject, sculpted from one picture. For faces, pets, whole figures, flat objects
 - **Full 3D** (2 to 5 min, optional): the whole subject, all the way round, from front, side and back views or from one picture
-- Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
+- **Your crystal**: starts at 50 x 50 x 50 mm. Click the numbers and type the size of yours
+- **Several objects in one crystal**: **+** adds a picture, an example or a copy. Click an object to get its box: drag inside it to move the object,
+  a corner to resize it, an edge to stretch it, the round handle to turn it. Objects stop at the clear distance to the glass
+- All objects are laid as one: every gap also holds where they touch, and what stands behind can be faded
+- **Save** and **Load** keep the whole crystal as a project file. Undo takes back every step
+- Cuts out the subject, reads how deep it is, and picks spacing and layers for you
 - Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, clothing and texture,
   folds and edges, dark parts
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
@@ -113,7 +118,7 @@ The app answers this project's own website only. To use it with your copy, name 
 `./run.sh --site https://YOUR-NAME.github.io`
 
 ## Engrave it
-Engrave the **test crystal** first (**Machine**, then **Save test crystal**), find your laser's safe gap, then save your picture.
+Engrave the **test crystal** first (**Machine**, then **Test crystal**), find your laser's safe gap, then save your picture.
 Do not resize the dots in the laser software. [The full guide](docs/ENGRAVE.md) has the steps, with a part for xTool.
 
 | Laser | Safe gap across | Along the beam | Rests on |

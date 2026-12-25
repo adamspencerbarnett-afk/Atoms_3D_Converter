@@ -1,15 +1,14 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// Size, dot count and skin -> everything the vendor used to work out by hand: gaps, layers, block, margin, the largest size that fits.
-import { shapeSize } from './shape.js';
+// Size, dot count and skin -> everything the vendor used to work out by hand: gaps, layers, block, margin.
 
 /** Safe limits for each kind of laser, mm (sources: docs/RESEARCH.md). green: measured, arXiv 2512.20506. uv: smaller dots, so closer
  *  gaps; what makers and users run (0.06-0.07), with twice as much along the beam, because each dot is longer that way. */
 export const SAFE = {
-  green: { limitXY: 0.09, limitZ: 0.27, wall: 4, area: [150, 150, 150] },
-  uv: { limitXY: 0.07, limitZ: 0.14, wall: 3, area: [70, 70, 150] },
+  green: { limitXY: 0.09, limitZ: 0.27, wall: 4 },
+  uv: { limitXY: 0.07, limitZ: 0.14, wall: 3 },
 };
-/** `free`: the user has turned the safe limits off. area: width, depth, height. */
-export const MACHINE = { type: 'green', free: false, ...SAFE.green, beam: 'z', origin: 'centre' };
+/** `free`: the user has turned the safe limits off. beam: along z, the crystal lies on its back (the page knows only this); along y, it stands. */
+export const MACHINE = { type: 'green', free: false, ...SAFE.green, beam: 'z' };
 const LIMITS = ['limitXY', 'limitZ', 'wall'];
 export const safeFor = (m) => SAFE[m.type] ?? SAFE.green;
 /** The machine as it may be used: with the safe limits on, nothing goes below them. */
@@ -39,27 +38,22 @@ export function pressed(m, dots = DOTS.start) {
 }
 /** Dots lie on flat layers this far apart along the beam, mm: the layer height xTool Studio starts with. Too fine to see. */
 export const PLANE = 0.04;
-export const BLOCKS = [[50, 50, 50], [50, 80, 50], [80, 50, 50], [60, 60, 60], [60, 100, 60], [100, 60, 60], [80, 80, 80], [80, 120, 80], [120, 80, 80], [100, 100, 100], [100, 150, 100], [150, 100, 100], [150, 150, 150]];
+/** The crystal's sides, mm: the start, and the least and most that can be typed. */
+export const CRYSTAL = { start: [50, 50, 50], least: 20, most: 300 };
+const BLOCKS = [[50, 50, 50], [50, 80, 50], [80, 50, 50], [60, 60, 60], [60, 100, 60], [100, 60, 60], [80, 80, 80], [80, 120, 80], [120, 80, 80], [100, 100, 100], [100, 150, 100], [150, 100, 100], [150, 150, 150]];
 const SPARE = 1.1;                                            // 10 % over the limit: 0.09 -> 0.10 mm, what operators use
 const LAYER = 1.08;                                           // gap units between shells
 const FILL = 0.56;                                            // dots laid per gap unit of area (tests hold it to this)
 
 const BRIGHT = 180;                                           // dots per mm2 seen from the front that count as fully lit
 
-export const wallOf = (block, m) => Math.max(m.wall, 0.05 * Math.min(...block));
-
-/** The machine's work area turned to the picture's axes: a crystal lies on its back or stands. */
-export const largest = (m) => (m.beam === 'y' ? [m.area[0], m.area[2], m.area[1]] : m.area);
-export const blocksFor = (m) => BLOCKS.filter((b) => b.every((v, i) => v <= largest(m)[i]));
-
 /** How deep a skin of `layers` is, mm (0: a single sheet). The same for a lying and a standing crystal, so both look alike. */
 const deepOf = (layers, gapZ) => (layers > 1 ? layers * LAYER * gapZ : 0);
 /** Room kept behind a relief for its shells, mm: for the thickest skin, so that changing it never changes the crystal. */
-const behind = (m) => (m.beam === 'z' ? deepOf(LAYERS.most, m.limitZ * SPARE) : 0);
+export const behind = (m) => (m.beam === 'z' ? deepOf(LAYERS.most, m.limitZ * SPARE) : 0);
 
-export function fits(extent, block, m) {
-  const w = wallOf(block, m);
-  return extent.every((v, i) => v <= block[i] - 2 * w + 1e-6);
+function fits(extent, block, m) {
+  return extent.every((v, i) => v <= block[i] - 2 * m.wall + 1e-6);
 }
 
 /** Area of the surface in gap units (what decides the number of dots). */
@@ -76,9 +70,9 @@ export function gapArea(mesh, gapXY, gapZ, beam) {
 }
 
 /** How many of `shells` find room, as a share: they hinder each other a little, and stop at the depth of the skin or the middle of a thin part. */
-function room({ thick, normal: N, kind }, shells, skin, gapXY, gapZ, m) {
+function room({ thick, normal: N, kind, turned }, shells, skin, gapXY, gapZ, m) {
   let share = shells < 3 ? 0.92 : 0.72 + 0.4 / shells;
-  if (N && shells > 1 && (kind === 'solid' || m.beam === 'y')) {
+  if (N && shells > 1 && (kind === 'solid' || turned || m.beam === 'y')) {
     const count = N.length / 3, step = Math.max(1, Math.floor(count / 3000)), gy = m.beam === 'y' ? gapZ : gapXY, gz = m.beam === 'y' ? gapXY : gapZ;
     let sum = 0, n = 0;
     for (let i = 0; i < count; i += step, n++) {
@@ -118,31 +112,23 @@ export function spacing(mesh, { dots = DOTS.start, layers = null, budget = budge
   return { ...now, front: usual.front, dense: now.expected / usual.expected, layerGap: LAYER, level: Math.min(1.5, Math.max(0.55, share(usual.front))), faint: share(now.front) > 1.6 };
 }
 
+/** What asks for new dots, as one word: the size and turn, the skin, the gaps and how many dots there may be. need: more than this many have no room anyway. */
+export const wishOf = (s, kind, m, need = Infinity) => { const p = pressed(m, s.dots); return JSON.stringify([s.size, s.depth, s.width, s.deep, s.turn, s.layers ?? LAYERS[kind], p.limitXY, p.limitZ, p.beam, Math.min(need, budgetFor(s.dots))]); };
+
 /** The block for a model: the user's own, or the smallest usual one that keeps the wall margin. */
 export function blockFor(extent, choice, m = MACHINE) {
   if (choice !== 'auto') return choice;
   const room = [extent[0], extent[1], extent[2] + behind(m)];
-  const ok = blocksFor(m).filter((b) => fits(room, b, m));
+  const ok = BLOCKS.filter((b) => fits(room, b, m));
   return ok.sort((a, b) => a[0] * a[1] * a[2] - b[0] * b[1] * b[2])[0] || null;
 }
 
-/** `form`: { depth (share of size), width, deep }. The largest size (mm) the shape may have in the block, or in the machine's largest block when that is automatic. */
-export function maxSize(shape, form, choice, m = MACHINE) {
-  let best = 0;
-  for (const b of choice === 'auto' ? blocksFor(m) : [choice]) {
-    const w = wallOf(b, m), e = shapeSize(shape, { ...form, size: 100, depth: 100 * form.depth }), extra = behind(m);
-    const k = Math.min((b[0] - 2 * w) / e[0], (b[1] - 2 * w) / e[1], (b[2] - 2 * w - extra) / Math.max(e[2], 1e-6));
-    best = Math.max(best, Math.floor(100 * k));
-  }
-  return best;
-}
-
-/** One call for the worker: surface -> options for layDots. The dots' depth is centred with the shells counted in. */
+/** One call for the worker: surface -> options for layDots. shift: how far to move the surface to its front, so that its depth is centred with the shells counted in. */
 export function planDots(mesh, o, m = MACHINE) {
   const s = spacing(mesh, o, m);
   const block = blockFor(mesh.extent, o.block, m);
   if (!block) return { ...s, block: null };
-  const w = wallOf(block, m), back = mesh.kind === 'solid' || m.beam === 'y' ? 0 : s.skin / 2;
-  return { ...s, block, wall: w, shift: back, beam: m.beam, plane: PLANE, inward: mesh.kind === 'solid' || m.beam === 'y' ? 'normal' : 'back', closed: mesh.kind === 'solid',
+  const w = m.wall, sheet = mesh.kind !== 'solid' && m.beam !== 'y';      // a relief that faces the viewer has its skin straight behind it
+  return { ...s, block, wall: w, shift: sheet ? s.skin / 2 : 0, beam: m.beam, plane: PLANE, inward: sheet && !mesh.turned ? 'back' : 'normal', closed: mesh.kind === 'solid',
     bounds: { min: block.map((v) => -v / 2 + w), max: block.map((v) => v / 2 - w) } };
 }

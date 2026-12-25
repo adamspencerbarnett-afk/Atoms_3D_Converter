@@ -10,6 +10,7 @@ import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
 import { GLSL, toneUniforms } from './engine/tone.js';
 
 const LASER = new THREE.Color(0x4dff2e);
+const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
 const LABEL = 6;                                              // px kept free beside the block and its plinth
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -27,56 +28,68 @@ export class Stage {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.07, enablePan: false, minPolarAngle: 0.35, maxPolarAngle: 1.85, autoRotateSpeed: 0.9 });
     this.controls.addEventListener('start', () => { this.touched = performance.now(); });
 
+    this.tint = { value: new THREE.Color(0xffc88a) };          // the light base: its colour and strength, shared by all it falls on
+    this.power = { value: 1 };
     this.block = new THREE.Group();
-    this.glass = new THREE.Mesh(undefined, glass(THREE.FrontSide, 1));
-    this.back = new THREE.Mesh(undefined, glass(THREE.BackSide, 0.42));
+    this.shine = { tint: this.tint, power: this.power, tall: { value: 80 } };
+    this.glass = new THREE.Mesh(undefined, glass(THREE.FrontSide, 1, this.shine));
+    this.back = new THREE.Mesh(undefined, glass(THREE.BackSide, 0.42, this.shine));
     this.glass.renderOrder = 3; this.back.renderOrder = 0;
     this.block.add(this.back, this.glass);
     this.scene.add(this.block);
 
     this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
-      solid: { value: 0 }, eye: { value: new THREE.Vector2(0, 1) }, near: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) },
+      solid: { value: 0 }, near: { value: null }, veil: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) }, tall: { value: 80 }, tint: this.tint, power: this.power,
       px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
-    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-      uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
-      vertexShader: /* glsl */ `
+    // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
+    const dot = /* glsl */ `
         attribute vec3 n; attribute float lum, rank, hid;
-        uniform float px, spot, reveal, solid, slack, wide; uniform vec2 span, eye, planes; uniform highp sampler2D near; varying float a; varying float hot;
+        uniform float px, spot, reveal, solid, slack, wide, tall; uniform vec2 span, planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
           float z = planes.x * planes.y / (planes.y - texture2D(near, at).x * (planes.y - planes.x));
           return step(z, far - slack);
         }
+        float behind(vec4 mv, vec2 at) {                           // 0 on the near side of the figure, 1 behind it
+          vec2 r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
+          return 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
+        }
+        bool there(float level) { return rank < density(lum, n, hid) && position.z <= level + 0.001; }`;
+    this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `${dot}
+        uniform highp sampler2D veil; uniform float power; varying float a, hot, soft, lit;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          float d = spot * px / -mv.z, size = max(d, 1.5);          // real size on screen, never under 1.5 pixels
           float level = mix(span.x, span.y, reveal);               // the laser works from the back to the front
-          vec3 m = mix(n, vec3(n.x * eye.y - n.z * eye.x, n.y, n.x * eye.x + n.z * eye.y), solid);   // a solid figure is lit from where you stand
-          float share = density(lum, m, hid * (1.0 - solid)), seen = 1.0;
-          if (solid > 0.5) {
-            vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5, r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
-            seen = 1.0 - 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
-          }
-          if (solid > 0.5) seen *= smoothstep(0.0, 0.12, (share - rank) / max(share, 0.001));   // its light moves with you: dots fade in and out, never blink
-          bool on = seen > 0.01 && rank < share && position.z <= level + 0.001;
+          bool on = there(level);
+          vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
+          float through = solid > 0.5 ? 0.0 : exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
+          float seen = on ? mix(1.0, through, behind(mv, at)) : 0.0;
+          float d = spot * px / -mv.z, size = max(d, 2.6);          // real size on screen; smaller ones melt together as they do for the eye
+          soft = smoothstep(4.0, 2.6, size);
           hot = reveal < 1.0 ? smoothstep(1.6, 0.0, level - position.z) : 0.0;
-          a = seen * min(1.0, (d * d) / (size * size));                   // a dot drawn larger is drawn fainter: zoom keeps the brightness
-          gl_PointSize = on ? size : 0.0;
-          if (!on) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          a = seen * (d * d) / (size * size);                      // a dot drawn larger is drawn fainter: zoom keeps the brightness
+          lit = 0.16 + power * (0.62 + 0.75 * exp(-3.0 * clamp(position.y / tall + 0.5, 0.0, 1.0)));   // room light, and the base from below
+          gl_PointSize = size;
+          if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float a; varying float hot; uniform vec3 laser; uniform float glow;
+        varying float a, hot, soft, lit; uniform vec3 laser, tint; uniform float glow, power;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
-          float s = smoothstep(0.5, 0.25, length(c));
-          gl_FragColor = vec4(mix(vec3(0.86, 0.95, 1.0), laser * 2.2, hot) * glow, a * s);
+          float r = dot(c, c), s = mix(smoothstep(0.5, 0.25, sqrt(r)), 2.4 * exp(-18.0 * r) * step(r, 0.25), soft);
+          vec3 white = mix(vec3(0.86, 0.95, 1.0), mix(tint, vec3(1.0), 0.3), clamp(power * 4.0, 0.0, 1.0));
+          gl_FragColor = vec4(mix(white * lit, laser * 2.2, hot) * glow, a * s);
         }` }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 2;
     this.block.add(this.points);
 
-    // Every dot as a small disc, depth only: what the figure itself covers, seen from the camera.
+    // Two small pictures made before each frame. depths: every dot as a disc, so where the near side of the figure is.
+    // veils: how thick the near side is with dots. A dense side hides what is behind it, a thin one lets it through.
+    const disc = 'if (length(gl_PointCoord - 0.5) > 0.5) discard;';
     this.cover = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
       uniforms: this.uniforms, colorWrite: false,
       vertexShader: /* glsl */ `
@@ -84,17 +97,33 @@ export class Stage {
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = position.z <= mix(span.x, span.y, reveal) + 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-          gl_PointSize = max(1.0, 0.5 * wide * px / -mv.z);       // the picture of the depths is half the size
+          gl_PointSize = max(1.0, 0.5 * wide * px / -mv.z);       // these pictures are half the size
         }`,
-      fragmentShader: /* glsl */ `void main() { if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(1.0); }` }));
-    this.cover.frustumCulled = false;
+      fragmentShader: `void main() { ${disc} gl_FragColor = vec4(1.0); }` }));
+    this.haze = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      vertexShader: /* glsl */ `${dot}
+        varying float t;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float on = there(mix(span.x, span.y, reveal)) ? 1.0 - behind(mv, gl_Position.xy / gl_Position.w * 0.5 + 0.5) : 0.0;
+          float d = 0.5 * spot * px / -mv.z;
+          gl_PointSize = max(2.0, 2.0 * 0.5 * wide * px / -mv.z);
+          t = ${VEIL.toFixed(2)} * on * (d * d) / (gl_PointSize * gl_PointSize);
+          if (on < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        }`,
+      fragmentShader: `varying float t; void main() { ${disc} gl_FragColor = vec4(t); }` }));
+    this.cover.frustumCulled = this.haze.frustumCulled = false;
     this.depths = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+    this.veils = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.uniforms.near.value = this.depths.depthTexture;
+    this.uniforms.veil.value = this.veils.texture;
 
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: LASER, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
     this.sheet.renderOrder = 5;
     this.block.add(this.sheet);
-    this.plinth = plinth();
+    this.plinth = plinth(this.tint, this.power);
     this.scene.add(this.plinth);
 
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
@@ -128,6 +157,7 @@ export class Stage {
     this.sheet.scale.set(w * 0.98, h * 0.98, 1);
     this.plinth.position.y = -y;
     this.plinth.scale.set((w + 10) / 100, 1, (d + 10) / 100);
+    this.uniforms.tall.value = this.shine.tall.value = h;
   }
 
   /** Dots from the engine. `play`: run the engraving, back to front. */
@@ -139,7 +169,7 @@ export class Stage {
     g.setAttribute('rank', new THREE.BufferAttribute(dots.rank, 1));
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
     this.points.geometry.dispose();
-    this.points.geometry = this.cover.geometry = g;
+    this.points.geometry = this.cover.geometry = this.haze.geometry = g;
     this.stretch(1, 1, 1);
     let lo = Infinity, hi = -Infinity;
     for (let i = 2; i < dots.xyz.length; i += 3) { const z = dots.xyz[i]; if (z < lo) lo = z; if (z > hi) hi = z; }
@@ -149,16 +179,22 @@ export class Stage {
   }
 
   /** While a slider moves: the last dots simply stretched on screen. The real ones follow on release. */
-  stretch(x, y, z) { this.points.scale.set(x, y, z); this.cover.scale.set(x, y, z); }
+  stretch(x, y, z) { for (const p of [this.points, this.cover, this.haze]) p.scale.set(x, y, z); }
 
   /**
-   * How a full 3D figure is shown. Solid: its near side covers its far side, so it can be looked at all the way round. Off: see-through,
-   * as dots in glass are. `wide`: a disc (mm) that closes the gaps between dots; `slack`: how far behind the near side (mm) dots still show.
+   * `solid`: nothing of the far side shows through the near side. Off: as in glass, where a near side full of dots hides most of it.
+   * `wide`: a disc (mm) that closes the gaps between dots; `slack`: how deep (mm) the near side is with its layers of dots.
    */
-  setSolid(on, wide = 0.5, slack = 1) {
-    this.uniforms.solid.value = on ? 1 : 0;
+  setLook(solid, wide = 0.5, slack = 2.6) {
+    this.uniforms.solid.value = solid ? 1 : 0;
     this.uniforms.wide.value = wide;
     this.uniforms.slack.value = slack;
+  }
+
+  /** The base under the crystal. It changes what you see, never which dots there are. color: '#rrggbb', power: 0 (off) to 2. */
+  setLight({ color, power }) {
+    this.tint.value.set(color);
+    this.power.value = power;
   }
 
   setTone(tone) {
@@ -215,7 +251,7 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
-    this.depths.setSize(Math.ceil((w * ratio) / 2), Math.ceil((h * ratio) / 2));
+    for (const t of [this.depths, this.veils]) t.setSize(Math.ceil((w * ratio) / 2), Math.ceil((h * ratio) / 2));
     const css = getComputedStyle(this.canvas.parentElement), pad = (k) => parseFloat(css.getPropertyValue(k)) || 0;
     const l = pad('--free-left'), r = pad('--free-right'), t = pad('--free-top'), b = pad('--free-bottom');
     this.free = { w: Math.max(100, w - l - r), h: Math.max(100, h - t - b), full: h };
@@ -253,16 +289,19 @@ export class Stage {
     this.sheet.material.opacity += (sheet - this.sheet.material.opacity) * Math.min(1, dt * 10);
     this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
     this.controls.update();
-    if (u.solid.value) {
-      const { x, z } = this.camera.position, l = Math.hypot(x, z) || 1;
-      u.eye.value.set(x / l, z / l);
-      this.renderer.setRenderTarget(this.depths);
-      this.renderer.clear();
-      this.renderer.render(this.cover, this.camera);
-      this.renderer.setRenderTarget(null);
-    }
+    this.look();
     this.composer.render();
     this.place();
+  }
+
+  /** Where the figure's near side is, and how thick it is with dots, seen from the camera. */
+  look() {
+    const r = this.renderer;
+    r.setClearColor(0x000000, 0);
+    r.setRenderTarget(this.depths);
+    r.render(this.cover, this.camera);
+    if (!this.uniforms.solid.value) { r.setRenderTarget(this.veils); r.render(this.haze, this.camera); }
+    r.setRenderTarget(null);
   }
 
   /** Put the three size labels beside the edges they measure. */
@@ -281,18 +320,22 @@ export class Stage {
   snapshot(side = 720) {
     const cam = new THREE.PerspectiveCamera(20, 1, 1, 3000), [w, h, d] = this.goal, t = new THREE.WebGLRenderTarget(side, side, { samples: 4, colorSpace: THREE.SRGBColorSpace });
     cam.position.z = (Math.max(w, h) * 1.08) / 2 / Math.tan((10 * Math.PI) / 180) + d / 2;
-    const u = this.uniforms, keep = [u.px.value, u.reveal.value, u.solid.value];
+    const u = this.uniforms, keep = [u.px.value, u.reveal.value, this.camera, this.power.value];
     u.px.value = side / (2 * Math.tan((10 * Math.PI) / 180));
     u.reveal.value = 1;
-    u.solid.value = 0;                                        // it judges the engraving, so as it is in glass
     this.plinth.visible = false;
+    this.power.value = 0.001;                                 // it judges the engraving: white dots, no coloured light
+    u.glow.value *= 6;
+    this.camera = cam;
+    this.look();
     const r = this.renderer, px = new Uint8Array(side * side * 4);
     r.setRenderTarget(t);
     r.render(this.scene, cam);
     r.readRenderTargetPixels(t, 0, 0, side, side, px);
     r.setRenderTarget(null);
     this.plinth.visible = true;
-    [u.px.value, u.reveal.value, u.solid.value] = keep;
+    [u.px.value, u.reveal.value, this.camera, this.power.value] = keep;
+    u.glow.value /= 6;
     t.dispose();
     const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = c.height = side;
@@ -310,10 +353,10 @@ export class Stage {
 function backdrop() {                                         // a dark room with a little light behind the crystal
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = 1024; c.height = 640;
-  g.fillStyle = '#0d1211';
+  g.fillStyle = '#0a0b0b';
   g.fillRect(0, 0, 1024, 640);
   const r = g.createRadialGradient(512, 300, 10, 512, 300, 560);
-  r.addColorStop(0, '#2b3a37'); r.addColorStop(0.5, '#18211f'); r.addColorStop(1, '#0d1211');
+  r.addColorStop(0, '#1d2021'); r.addColorStop(0.5, '#121415'); r.addColorStop(1, '#0a0b0b');
   g.fillStyle = r;
   g.fillRect(0, 0, 1024, 640);
   const n = g.getImageData(0, 0, 1024, 640);                  // a grain of noise: no bands in the dark
@@ -325,13 +368,13 @@ function backdrop() {                                         // a dark room wit
 }
 
 /** Polished crystal, drawn as light only: what it reflects from three studio lamps, and a glow where it is seen edge-on. */
-function glass(side, strength) {
-  return new THREE.ShaderMaterial({ side, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { strength: { value: strength } },
+function glass(side, strength, shine) {
+  return new THREE.ShaderMaterial({ side, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { strength: { value: strength }, ...shine },
     vertexShader: /* glsl */ `
       varying vec3 n, p;
       void main() { n = normal; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float strength; varying vec3 n, p;
+      uniform float strength, power, tall; uniform vec3 tint; varying vec3 n, p;
       float lamp(vec3 r, vec3 c, vec2 size, float soft) {                 // a softbox: where the mirrored ray meets it
         vec3 f = normalize(c), u = normalize(cross(vec3(0.0, 1.0, 0.0), f)), v = cross(f, u);
         float k = dot(r, f);
@@ -348,18 +391,31 @@ function glass(side, strength) {
         float sky = 0.5 + 0.5 * r.y;
         // only the polished edges mirror the lamps: on a flat side a lamp would light the whole side at once and flash as the block turns
         vec3 c = vec3(0.80, 1.0, 0.95) * (0.012 + 0.10 * edge + bevel * (light * (0.5 + 0.9 * edge) + 0.05 + 0.16 * sky * sky));
+        // light from the base runs up inside the block and leaves at its polished edges; low down the glass itself has a faint glow
+        float up = clamp(p.y / tall + 0.5, 0.0, 1.0);
+        c = c * mix(vec3(1.0), tint, 0.5) * 0.6 + tint * power * (bevel * (0.04 + 0.34 * exp(-5.0 * up)) + 0.035 * exp(-9.0 * up) + 0.015 * edge);
         gl_FragColor = vec4(c * strength * smoothstep(40.0, 150.0, distance(cameraPosition, p)), 1.0);   // zoomed in, the near glass would sweep across the view
       }` });
 }
 
-function plinth() {                                           // a dark metal foot with a thin line of laser light in it
-  const g = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: 0x39433f, roughness: 0.55, metalness: 0.3 });
-  const slab = (w, h, y, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m); b.position.y = y; g.add(b); };
-  slab(100, 1.6, -0.85, metal);
-  slab(98.5, 0.5, -1.9, new THREE.MeshBasicMaterial({ color: LASER.clone().multiplyScalar(0.8) }));
-  slab(100, 5, -4.65, metal);
+/** The light base: a dark body with a glowing plate the crystal stands on, and the pool of light around it on the table. */
+function plinth(tint, power) {
+  const g = new THREE.Group(), metal = new THREE.MeshStandardMaterial({ color: 0x2b2c2d, roughness: 0.5, metalness: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(100, 6, 100), metal);
+  body.position.y = -3.35;
+  const flat = (size, y, code) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { tint, power },
+      vertexShader: 'varying vec2 q; void main() { q = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 tint; uniform float power; varying vec2 q; void main() { ${code} }` }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = y;
+    g.add(m);
+  };
+  // the plate: brightest under the crystal, sharp towards the rim
+  flat(100, -0.3, 'float e = max(abs(q.x), abs(q.y)); gl_FragColor = vec4(tint * power * (0.42 * (1.0 - smoothstep(0.78, 0.86, e)) * (1.0 - 0.6 * dot(q, q) * 0.5) + 0.05 * (1.0 - e)), 1.0);');
+  flat(700, -6.5, 'vec2 k = max(abs(q) - 0.143, 0.0); float d = length(k); gl_FragColor = vec4(tint * (0.012 + 0.20 * power * exp(-13.0 * d)) * (1.0 - smoothstep(0.2, 0.86, d)), 1.0);');
   const key = new THREE.DirectionalLight(0xdff5ee, 1.1);
   key.position.set(-60, 90, 80);
-  g.add(key, new THREE.HemisphereLight(0x9fb8b0, 0x0a0f0d, 0.35));
+  g.add(body, key, new THREE.HemisphereLight(0x9fb0b0, 0x0a0f0d, 0.35));
   return g;
 }

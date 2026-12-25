@@ -44,6 +44,8 @@
   <div id="bench">
     <span id="l-size">Size</span>
     <div class="sizes" role="group" aria-labelledby="l-size"><button data-size="30" aria-pressed="false">30 mm</button><button data-size="50" aria-pressed="true">50 mm</button><button data-size="80" aria-pressed="false">80 mm</button></div>
+    <span id="l-light">Light</span>
+    <div class="light" id="light" role="group" aria-labelledby="l-light"></div>
     <dl><div><dt>Closest dots</dt><dd id="gap">–</dd></div><div><dt>Laser dots</dt><dd id="count">–</dd></div><div><dt>Check</dt><dd id="check">–</dd></div></dl>
   </div>
 </section>
@@ -93,14 +95,14 @@
   <h2>Test it on your laser</h2>
   <p>You need a laser made for engraving <em>inside</em> glass (a pulsed green or UV one) and optical crystal such as K9.</p>
   <ol>
-    <li><h3>Engrave the test crystal first</h3><p><a href="web/">Open the converter</a>, then <b>Machine</b>, and choose <b>Save test crystal</b>. It holds six small patches, from 0.14 mm between dots down to 0.07 mm, on an 80 × 50 × 50 mm block.</p></li>
-    <li><h3>Find your safe gap</h3><p>Look for the tightest patch with no cracks and no yellow haze. Enter the <em>next wider</em> gap under <b>Machine</b>. The app never goes below it.</p></li>
+    <li><h3>Engrave the test crystal first</h3><p><a href="web/">Open the converter</a>, then <b>Machine</b>, and choose <b>Save test crystal</b>. First pick your laser there: older green or newer UV. The file holds six small patches with ever closer dots, on an 80 × 50 × 50 mm block.</p></li>
+    <li><h3>Find your safe gap</h3><p>Look for the tightest patch with no cracks and no yellow haze. Enter the <em>next wider</em> gap under <b>Machine</b>. The app never goes below it, and warns you if it is closer than the safe limit.</p></li>
     <li><h3>Save your picture</h3><p>Set the size, then <b>Engrave file</b> and <b>Save file</b>. PLY suits xTool Studio and most programs; XYZ and DXF are there for others.</p></li>
     <li><h3>Open it in your laser software</h3><p>Enter the crystal's real size and its refractive index (about 1.5 for K9). Compare the measures with the setup sheet the app shows. <strong>Do not resize or turn the dots there.</strong></p></li>
     <li><h3>Run it on a spare piece</h3><p>Clean the glass, start with low power, and watch it with the right laser glasses on.</p></li>
   </ol>
   <p><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/docs/ENGRAVE.md">The full guide, with xTool steps and what to write down</a></p>
-  <p class="note">The default limits (0.09 mm across, 0.27 mm deep) come from one laboratory study. No crystal has been engraved from these files by the developer yet, so the test crystal matters.</p>
+  <p class="note">Safe limits: 0.09 mm across and 0.27 mm deep for green lasers (one laboratory study), 0.07 and 0.14 mm for UV lasers (what makers and users report). No crystal has been engraved from these files by the developer yet, so the test crystal matters.</p>
 </section>
 
 <!-- Install -->

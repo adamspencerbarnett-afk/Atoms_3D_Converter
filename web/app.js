@@ -2,7 +2,8 @@
 // The page: one state object, the controls that change it, and the three things that answer: the engine (dots), the stage
 // (picture) and the server (shapes, director).
 import { Stage } from './stage.js';
-import { MACHINE, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
+import { lightControls } from './light.js';
+import { MACHINE, SAFE, safeFor, held as keep, past, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
 import { shapeSize, loadShape } from './engine/shape.js';
 import { PROMPTS, USES } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
@@ -28,7 +29,7 @@ const $ = (id) => document.getElementById(id);
 const START = { size: 50, depth: 0.38, width: 1, deep: 1, brightness: 0, contrast: 1, sculpt: 1, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
 const state = {
   id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, count: 0, check: null,
-  set: { ...START }, machine: { ...MACHINE, ...stored('machine', {}) }, provider: stored('provider', null), local: stored('local', null),
+  set: { ...START }, machine: known(stored('machine', {})), provider: stored('provider', null), local: stored('local', null),
   status: { local: [], solid: false }, history: [], turn: 0, busy: 0,
 };
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
@@ -77,13 +78,14 @@ const form = () => ({ size: state.set.size, depth: depthMm(), width: state.set.w
 const tone = () => ({ brightness: state.set.brightness, contrast: state.set.contrast, sculpt: state.set.sculpt, light: state.set.light, level: state.plan?.level ?? 1, front: state.plan?.front, limb: state.kind === 'solid' ? 0.45 : 0, rear: state.kind === 'solid' && $('rear').checked ? 0.9 : 0 });
 let laidFor = null, layNo = 0, layDone = false;        // the wish the dots on the stage answer; is it the final set?
 
-/** Full 3D is shown solid, to look round it, or see-through as in glass. A relief has no far side, so it has no choice. */
+/** In glass, or solid to study a full 3D figure. A relief has no far side, so it has no choice. */
 function look() {
-  const round = state.shape?.kind === 'solid', solid = round && document.querySelector('[name=look]:checked').value === 'solid', p = state.plan;
-  $('look').hidden = !round;
-  $('look').lastElementChild.textContent = solid ? 'Drag to see the back.' : $('rear').checked ? 'As engraved, back faded.' : 'As engraved.';
-  if (p?.gapXY) stage.setSolid(solid, 5 * p.gapXY, 1 + p.layers * p.gapZ * 1.1);
+  const round = state.shape?.kind === 'solid', p = state.plan;
+  $('look').hidden = !state.shape;
+  $('see').hidden = !round;
+  if (p?.gapXY) stage.setLook(round && document.querySelector('[name=look]:checked').value === 'solid', 5 * p.gapXY, 1 + p.layers * p.gapZ * 1.1);
 }
+lightControls($('light'), stage);
 for (const r of document.querySelectorAll('[name=look]')) r.addEventListener('change', look);
 
 /** Lay the real dots for the present size. Resolves when they are on the stage and checked. */
@@ -146,7 +148,9 @@ function readings() {
   const good = c.count > 0 && c.tooClose === 0 && !c.broken && c.clipped < 0.001 && c.wall >= m.wall - 1e-3;
   $('g-gap').innerHTML = `${p.gapXY.toFixed(3)} mm <small>limit ${m.limitXY}</small>`;
   $('g-wall').innerHTML = `${c.wall.toFixed(1)} mm <small>limit ${m.wall}</small>`;
-  const small = state.set.size < 25;
+  const small = state.set.size < 25, over = good ? past(m, { ...p, wall: c.wall }) : [];
+  if (over.length) safe('risk', 'Past the safe limits: the crystal may crack.');
+  else
   safe(good ? 'ok' : 'bad', !good ? 'Not safe. Use a smaller size.' : 'Dots keep the safe gap.' + (small ? ' Fine features will be lost this small.' : p.faint ? (state.set.detail === 'fine' ? ' This size will look faint.' : ' This size will look faint; set Detail to Fine.') : p.widened ? ' Gaps widened for this size.' : ''));
   $('b-save').disabled = !good;
 }
@@ -239,7 +243,7 @@ pad.addEventListener('keydown', (e) => {
   change({ light: state.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
 });
 for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; paint(); build(); });
-$('rear').addEventListener('change', () => { change({}); look(); });
+$('rear').addEventListener('change', () => change({}));
 $('cut').addEventListener('change', () => { state.cut = $('cut').checked; build(); });
 
 // ------------------------------------------------------------------------------------------------ picture -> shape
@@ -555,9 +559,11 @@ async function prepare() {
     const m = state.machine, p = state.plan, c = r.check;
     if (!r.safe) { $('s-check').textContent = c.count ? `Not saved: ${c.tooClose.toLocaleString('en')} pairs of dots are too close, or dots are too near the glass. Use a smaller size.` : 'No dots are lit. Raise the brightness.'; $('s-check').className = 'warn'; return; }
     const span = r.span.max.map((v, i) => (v - r.span.min[i]).toFixed(2)).join(' × ');
-    $('s-check').textContent = `Checked: all ${c.count.toLocaleString('en')} dots keep the gaps set for your machine.`;
-    $('s-sheet').textContent = `Crystal: ${blockName(r.block)} as it sits in the machine (width × depth × height).\nPlace it: ${m.beam === 'z' ? 'on its back, so the front of the picture looks up at the laser.' : 'standing upright, front towards you.'}\nZero point: ${m.origin === 'centre' ? 'middle of the crystal' : 'corner of the crystal'}. Units: mm.\nGaps: ${p.gapXY.toFixed(3)} mm across, ${p.gapZ.toFixed(3)} mm along the beam, ${p.layers} layers.\nLaser dots: ${c.count.toLocaleString('en')}, all inside ${span} mm. If the laser software shows other measures, stop.\nDo not scale or turn this file there. For another size, change Size here and save again.\nThese are true positions inside the glass: correct for the glass index (K9: about 1.5) once, in the laser software only.\nClean the glass. Try low pulse energy on a spare piece first.`;
-    ready = { blob: r.blob, name: `${state.name}-${mm(state.set.size)}mm.${format}` };
+    const s = safeFor(m), count = c.count.toLocaleString('en'), risk = r.over.length && `Past the safe limits: ${r.risky ? `${r.risky.toLocaleString('en')} pairs of dots are closer than ${s.limitXY} mm across and ${s.limitZ} mm along the beam` : `the dots come within ${c.wall.toFixed(1)} mm of the glass (safe: ${s.wall} mm)`}. The crystal may crack or turn cloudy.`;
+    $('s-check').textContent = risk ? `${risk} Use a spare piece and low power.` : `Checked: all ${count} dots keep the gaps set for your machine.`;
+    $('s-check').className = risk ? 'warn' : '';
+    $('s-sheet').textContent = `${risk ? `WARNING. ${risk} For a spare piece only.\n` : ''}Laser: ${m.type === 'uv' ? 'UV, 355 nm' : 'green, 532 nm'}.\nCrystal: ${blockName(r.block)} as it sits in the machine (width × depth × height).\nPlace it: ${m.beam === 'z' ? 'on its back, so the front of the picture looks up at the laser.' : 'standing upright, front towards you.'}\nZero point: ${m.origin === 'centre' ? 'middle of the crystal' : 'corner of the crystal'}. Units: mm.\nGaps: ${p.gapXY.toFixed(3)} mm across, ${p.gapZ.toFixed(3)} mm along the beam, ${p.layers} layers.\nLaser dots: ${c.count.toLocaleString('en')}, all inside ${span} mm. If the laser software shows other measures, stop.\nDo not scale or turn this file there. For another size, change Size here and save again.\nThese are true positions inside the glass: correct for the glass index (K9: about 1.5) once, in the laser software only.\nClean the glass. Try low pulse energy on a spare piece first.`;
+    ready = { blob: r.blob, name: `${state.name}-${mm(state.set.size)}mm${risk ? '-past-safe-limits' : ''}.${format}` };
     $('s-save').disabled = false;
   } catch (e) { $('s-check').textContent = e.message; $('s-check').className = 'warn'; }
 }
@@ -570,18 +576,42 @@ $('s-copy').addEventListener('click', async () => {
 });
 
 // ------------------------------------------------------------------------------------------------ the machine
+/** A machine kept by an earlier version has no laser type. Limits it had below the safe ones stay, but are marked as such. */
+function known(old) {
+  const m = { ...MACHINE, ...old };
+  if (!SAFE[m.type]) m.type = 'green';
+  const s = safeFor(m);
+  return old.type ? keep(m) : { ...m, free: m.limitXY < s.limitXY || m.limitZ < s.limitZ || m.wall < s.wall };
+}
 function showMachine() {
   const m = state.machine;
+  $('m-type').value = m.type; $('m-hold').checked = !m.free;
   $('m-xy').value = m.limitXY; $('m-z').value = m.limitZ; $('m-wall').value = m.wall; $('m-beam').value = m.beam; $('m-origin').value = m.origin; $('m-area').value = m.area.join(' x ');
+  noteMachine();
+}
+function noteMachine(raised) {
+  const type = $('m-type').value, s = SAFE[type], on = $('m-hold').checked, values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
+  const from = type === 'uv' ? 'From what makers and users of UV lasers report, not from a laboratory test' : 'From a laboratory test on BK7 crystal glass';
+  $('m-note').className = on ? 'hint' : 'warn';
+  $('m-note').textContent = on ? `${raised ? 'Raised to the safe limit. ' : ''}Safe for this laser: ${values}. ${from}. Wider is always fine.`
+    : `Safe limits are off. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`;
+  $('m-gaps').textContent = type === 'uv' ? '0.04 to 0.10 mm' : '0.07 to 0.14 mm';
 }
 function readMachine() {
-  const num = (id, a, b, or) => { const v = parseFloat($(id).value); return v >= a && v <= b ? v : or; };
+  const s = SAFE[$('m-type').value], num = (id, a, b, or) => { const v = parseFloat($(id).value); return v >= a && v <= b ? v : or; };
   const area = $('m-area').value.split(/[x×,\s]+/i).map(Number).filter((v) => v >= 50 && v <= 300);
-  return { ...state.machine, limitXY: num('m-xy', 0.03, 0.5, MACHINE.limitXY), limitZ: num('m-z', 0.05, 1, MACHINE.limitZ), wall: num('m-wall', 1, 20, MACHINE.wall),
-    beam: $('m-beam').value, origin: $('m-origin').value, area: area.length === 3 ? area : state.machine.area };
+  return keep({ type: $('m-type').value, free: !$('m-hold').checked, limitXY: num('m-xy', 0.02, 0.5, s.limitXY), limitZ: num('m-z', 0.02, 1, s.limitZ), wall: num('m-wall', 1, 20, s.wall),
+    beam: $('m-beam').value, origin: $('m-origin').value, area: area.length === 3 ? area : state.machine.area });
 }
+$('m-type').addEventListener('change', () => { state.machine = { ...readMachine(), ...SAFE[$('m-type').value], free: false }; showMachine(); });
+for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('change', () => {
+  const typed = ['m-xy', 'm-z', 'm-wall'].map((k) => +$(k).value), m = readMachine(), now = [m.limitXY, m.limitZ, m.wall];
+  state.machine = m;
+  showMachine();
+  noteMachine(typed.some((v, i) => v < now[i]));
+});
 $('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
-$('m-reset').addEventListener('click', () => { state.machine = { ...MACHINE }; showMachine(); });
+$('m-reset').addEventListener('click', () => { const type = $('m-type').value; state.machine = { ...MACHINE, type, ...SAFE[type] }; showMachine(); });
 $('m-ok').addEventListener('click', () => $('d-machine').close());
 $('m-test').addEventListener('click', async () => { state.machine = readMachine(); const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 $('d-machine').addEventListener('close', () => {

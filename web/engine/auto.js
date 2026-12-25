@@ -2,8 +2,27 @@
 // Size -> everything the vendor used to work out by hand: gaps, layers, block, margin, the largest size that fits.
 import { shapeSize } from './shape.js';
 
-/** Safe on BK7 / K9 with a green nanosecond laser: smallest gaps from arXiv 2512.20506 (see docs/RESEARCH.md). */
-export const MACHINE = { limitXY: 0.09, limitZ: 0.27, wall: 4, beam: 'z', area: [150, 150, 150], origin: 'centre' };   // area: width, depth, height
+/** Safe limits for each kind of laser, mm (sources: docs/RESEARCH.md). green: measured, arXiv 2512.20506. uv: smaller dots, so closer
+ *  gaps; what makers and users run (0.06-0.07), with twice as much along the beam, because each dot is longer that way. */
+export const SAFE = {
+  green: { limitXY: 0.09, limitZ: 0.27, wall: 4, area: [150, 150, 150] },
+  uv: { limitXY: 0.07, limitZ: 0.14, wall: 3, area: [70, 70, 150] },
+};
+/** `free`: the user has turned the safe limits off. area: width, depth, height. */
+export const MACHINE = { type: 'green', free: false, ...SAFE.green, beam: 'z', origin: 'centre' };
+const LIMITS = ['limitXY', 'limitZ', 'wall'];
+export const safeFor = (m) => SAFE[m.type] ?? SAFE.green;
+/** The machine as it may be used: with the safe limits on, nothing goes below them. */
+export function held(m) {
+  if (m.free) return m;
+  const s = safeFor(m);
+  return { ...m, ...Object.fromEntries(LIMITS.map((k) => [k, Math.max(m[k], s[k])])) };
+}
+/** Which safe limits a set of dots goes past: the gaps it was laid with and its measured distance to the glass. */
+export function past(m, { gapXY, gapZ, wall }) {
+  const s = safeFor(m), under = (v, least) => v < least - 1e-3;
+  return [under(gapXY, s.limitXY) && 'across', under(gapZ, s.limitZ) && 'along', under(wall, s.wall) && 'wall'].filter(Boolean);
+}
 export const DETAIL = { light: 300000, standard: 800000, fine: 1600000 };   // the most dots the full safe set may have
 const LAYERS = { light: 3, standard: 5, fine: 7 };             // the most shells (operators use 3 to 7)
 export const BLOCKS = [[50, 50, 50], [50, 80, 50], [80, 50, 50], [60, 60, 60], [60, 100, 60], [100, 60, 60], [80, 80, 80], [80, 120, 80], [120, 80, 80], [100, 100, 100], [100, 150, 100], [150, 100, 100], [150, 150, 150]];
@@ -43,7 +62,7 @@ export function gapArea(mesh, gapXY, gapZ, beam) {
 export function spacing(mesh, { detail = 'standard' }, m = MACHINE) {
   let gapXY = m.limitXY * SPARE, gapZ = m.limitZ * SPARE;
   const one = gapArea(mesh, gapXY, gapZ, m.beam) * FILL, budget = DETAIL[detail];
-  const layers = Math.max(3, Math.min(LAYERS[detail], Math.floor(budget / one)));
+  const layers = Math.max(m.free ? 1 : 3, Math.min(LAYERS[detail], Math.floor(budget / one)));
   const over = (one * layers) / budget;
   if (over > 1) { const k = Math.sqrt(over); gapXY *= k; gapZ *= k; }
   // Larger models have fewer dots for each square millimetre. Show a larger share of them, and a smaller share on small

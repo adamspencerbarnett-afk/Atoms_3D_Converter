@@ -50,8 +50,21 @@
   </details>
 </section>
 
+<!-- How the crystal is looked at: these never change the file -->
+<section id="look" aria-label="View" hidden>
+  <div class="bar">
+    <div class="kind" id="see" role="radiogroup" aria-label="Look">
+      <label title="See-through, as the dots will look in the crystal"><input type="radio" name="look" value="glass" checked><span>In glass</span></label>
+      <label title="Hides the far side, to study the shape"><input type="radio" name="look" value="solid"><span>Solid</span></label>
+    </div>
+    <div class="light" id="light" role="group" aria-label="Light under the crystal"></div>
+  </div>
+  <p class="hint">View only. These never change the file.</p>
+</section>
+
 <!-- Controls -->
 <aside id="panel" aria-label="Settings" hidden>
+  <p class="what">These settings change the engraving.</p>
   <div class="kind" role="radiogroup" aria-label="Kind of shape">
     <label><input type="radio" name="kind" value="relief" checked><span>Photo relief</span></label>
     <label><input type="radio" name="kind" value="solid"><span>Full 3D</span></label>
@@ -78,7 +91,7 @@
       <div class="field"><label for="sculpt">Lamp strength</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01"></div>
     </div>
   </div>
-  <label class="check" id="f-rear" hidden><input type="checkbox" id="rear" checked> Fade the back</label>
+  <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
   <label class="check"><input type="checkbox" id="cut" checked> Remove background</label>
 </aside>
 
@@ -93,15 +106,6 @@
 </section>
 
 <!-- Safety readout and save button -->
-<!-- How a full 3D figure is shown. Changes the picture only, never the file -->
-<div id="look" role="radiogroup" aria-label="View" hidden>
-  <div class="kind">
-    <label title="The near side covers the far side, so you can look at it from every side"><input type="radio" name="look" value="solid" checked><span>Solid</span></label>
-    <label title="See-through, as the dots will look in the crystal"><input type="radio" name="look" value="glass"><span>In glass</span></label>
-  </div>
-  <p class="hint"></p>
-</div>
-
 <footer id="gauge" hidden>
   <div class="safe" id="safe"><b></b><span></span></div>
   <dl>
@@ -148,14 +152,17 @@
   <h2 id="t-machine">Machine</h2>
   <p>Set once for your laser. The app never places dots closer than these gaps.</p>
   <div class="grid">
-    <label for="m-xy">Smallest gap across, mm</label><input id="m-xy" type="number" min="0.03" max="0.5" step="0.005">
-    <label for="m-z">Smallest gap along the beam, mm</label><input id="m-z" type="number" min="0.05" max="1" step="0.01">
+    <label for="m-type">Laser</label><select id="m-type"><option value="green">Older: green, 532 nm</option><option value="uv">Newer: UV, 355 nm</option></select>
+    <label for="m-xy">Smallest gap across, mm</label><input id="m-xy" type="number" min="0.02" max="0.5" step="0.005">
+    <label for="m-z">Smallest gap along the beam, mm</label><input id="m-z" type="number" min="0.02" max="1" step="0.01">
     <label for="m-wall">Clear distance to the glass, mm</label><input id="m-wall" type="number" min="1" max="20" step="0.5">
     <label for="m-area">Work area, mm (width x depth x height)</label><input id="m-area" type="text" list="areas" placeholder="150 x 150 x 150"><datalist id="areas"><option value="150 x 150 x 150"><option value="70 x 70 x 150">xTool F2 Ultra UV</option></datalist>
     <label for="m-beam">Crystal in the machine</label><select id="m-beam"><option value="z">Lies on its back</option><option value="y">Stands upright</option></select>
     <label for="m-origin">Zero point of the file</label><select id="m-origin"><option value="centre">Crystal middle</option><option value="corner">Crystal corner</option></select>
   </div>
-  <p class="hint">0.09 and 0.27 mm were safe in a laboratory test on BK7 crystal glass with a green laser. Your laser may need more. Engrave the test crystal once: six patches from 0.07 to 0.14 mm, with 1 to 6 marks below them. Find the smallest clean patch, then enter the next wider gap to be on the safe side.</p>
+  <label class="check"><input type="checkbox" id="m-hold"> Keep the safe limits</label>
+  <p id="m-note" class="hint" role="status"></p>
+  <p class="hint">Not sure how close your laser can go? Engrave the test crystal once: six patches, <span id="m-gaps"></span>, with 1 to 6 marks below them. Find the tightest clean patch, then enter the next wider gap.</p>
   <div class="ends"><button id="m-test" class="quiet">Save test crystal</button><button id="m-reset" class="quiet">Reset</button><button id="m-ok" class="main">Done</button></div>
 </dialog>
 <script type="module" src="app.js"></script>

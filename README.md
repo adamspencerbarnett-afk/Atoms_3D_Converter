@@ -17,6 +17,8 @@ every dot before it lets you save.
 - **Full 3D** (2 to 5 min, optional): the whole subject, all the way round, from front, side and back views or from one picture
 - Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
 - Light, brightness and contrast, live on screen. They only hide or show safe dots
+- Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
+- Safe limits for older green lasers and newer UV ones. You can turn them off to experiment; the app then warns you
 - Saves PLY, XYZ or DXF with a setup sheet
 - Runs on your own computer. Your pictures stay there
 
@@ -109,7 +111,12 @@ The app answers this project's own website only. To use it with your copy, name 
 Engrave the **test crystal** first (**Machine**, then **Save test crystal**), find your laser's safe gap, then save your picture.
 Do not resize the dots in the laser software. [The full guide](docs/ENGRAVE.md) has the steps, with a part for xTool.
 
-The default limits (0.09 mm across, 0.27 mm along the beam) come from one laboratory study. The files have not been tried on a
+| Laser | Safe gap across | Along the beam | Rests on |
+|---|---|---|---|
+| Older: green, 532 nm | 0.09 mm | 0.27 mm | one laboratory study |
+| Newer: UV, 355 nm | 0.07 mm | 0.14 mm | what makers and users report |
+
+[Sources](docs/RESEARCH.md#older-and-newer-lasers). The files have not been tried on a
 real machine by the developer yet. Reports are welcome in the [issues](https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/issues).
 
 ## How it is built

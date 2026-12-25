@@ -4,13 +4,14 @@
 // runs from the widest gap to the tightest: if the glass gives way, the useful patches are already there.
 import { layDots } from './dots.js';
 import { machineDots } from './files.js';
+import { safeFor } from './auto.js';
 
-export const GAPS = [0.07, 0.08, 0.09, 0.1, 0.12, 0.14];
+export const GAPS = { green: [0.07, 0.08, 0.09, 0.1, 0.12, 0.14], uv: [0.04, 0.05, 0.06, 0.07, 0.08, 0.1] };
 
 export function testBlock(machine) {
-  const side = 6, pitch = 10, ratio = machine.limitZ / machine.limitXY, runs = [], patches = [], block = [80, 50, 50];
-  GAPS.forEach((gap, k) => {
-    const x = (k - (GAPS.length - 1) / 2) * pitch, h = side / 2;
+  const safe = safeFor(machine), gaps = GAPS[machine.type] ?? GAPS.green, side = 6, pitch = 10, ratio = safe.limitZ / safe.limitXY, runs = [], patches = [], block = [80, 50, 50];
+  gaps.forEach((gap, k) => {
+    const x = (k - (gaps.length - 1) / 2) * pitch, h = side / 2;
     const mesh = { position: new Float32Array([x - h, -h, 0, x + h, -h, 0, x + h, h, 0, x - h, h, 0]), index: new Uint32Array([0, 1, 2, 0, 2, 3]),
       normal: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), lum: new Float32Array([1, 1, 1, 1]) };
     const d = layDots(mesh, { gapXY: gap, gapZ: gap * ratio, beam: 'z', layers: 4, layerGap: 1.02, inward: 'back', seed: k + 1 });

@@ -11,11 +11,11 @@ h1, h2, p, dl, dd { margin: 0; }
 
 #stage { position: fixed; inset: 0; overflow: hidden; --free-top: 56; --free-bottom: 40; --free-left: 0; --free-right: 0; }
 .ready #stage { --free-top: 56; --free-bottom: 122; --free-left: 300; --free-right: 300; }
-.ready #stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, var(--room) 0, #060808b0 calc(var(--free-left) * 1px - 50px), transparent calc(var(--free-left) * 1px), transparent calc(100% - var(--free-right) * 1px), #060808b0 calc(100% - var(--free-right) * 1px + 40px), var(--room) 100%); }
+.ready #stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, var(--room) 0, #060808b8 calc(var(--free-left) * 1px - 70px), #06080848 calc(var(--free-left) * 1px + 10px), transparent calc(var(--free-left) * 1px + 110px), transparent calc(100% - var(--free-right) * 1px - 110px), #06080848 calc(100% - var(--free-right) * 1px - 10px), #060808b8 calc(100% - var(--free-right) * 1px + 70px), var(--room) 100%); }
 .empty #stage { --free-left: 520; --free-right: 0; }
 #view { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #view:active { cursor: grabbing; }
-#labels span { position: absolute; left: 0; top: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--soft); white-space: nowrap; pointer-events: none; will-change: transform; }
+#labels span { position: absolute; left: 0; top: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--soft); white-space: nowrap; pointer-events: none; will-change: transform; text-shadow: 0 0 4px #000, 0 0 10px #000, 0 1px 2px #000; }
 .empty #labels { display: none; }
 
 header { position: fixed; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; pointer-events: none; }
@@ -54,9 +54,20 @@ a { color: var(--ink); }
 
 #panel, #director { position: fixed; top: 72px; width: 256px; }
 #panel { right: 24px; max-height: calc(100vh - 156px); overflow-y: auto; overflow-x: hidden; padding: 0 4px 4px 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-#look { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: 300px; text-align: center; z-index: 2; }
-#look .kind { width: 190px; margin: 0 auto 6px; background: var(--room); }
-#look .hint { margin: 0; }
+.what { color: var(--soft); font-size: 13px; margin-bottom: 8px; }
+#look { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; z-index: 2; }
+#look .bar { display: flex; align-items: center; justify-content: center; gap: 20px; }
+#look .kind { width: 170px; margin: 0; background: var(--room); }
+#look .hint { margin: 5px 0 0; font-size: 13px; }
+.light { display: flex; align-items: center; gap: 14px; }
+.light .spots { display: flex; align-items: center; gap: 7px; }
+.light button, .light input[type=color] { flex: none; width: 24px; height: 24px; min-width: 0; padding: 0; border: 1px solid #0008; border-radius: 50%; background: var(--c); cursor: pointer; }
+.light button[aria-pressed=true], .light input.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.light input[type=color] { appearance: none; overflow: hidden; background: conic-gradient(#f55, #fd5, #5f7, #5cf, #75f, #f5c, #f55); }
+.light input[type=color]::-webkit-color-swatch-wrapper { padding: 7px; }
+.light input[type=color]::-webkit-color-swatch, .light input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.light input[type=color]::-moz-color-swatch { width: 10px; height: 10px; margin: auto; }
+.light input[type=range] { width: 100px; }
 .kind { margin-bottom: 14px; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 4px; }
 .kind input { position: absolute; opacity: 0; }
 .kind span { display: block; text-align: center; padding: 8px 4px; color: var(--soft); cursor: pointer; border-radius: 3px; }
@@ -126,6 +137,8 @@ input[type=range]:active::-webkit-slider-thumb, input[type=range]:hover::-webkit
 .safe b { width: 12px; height: 12px; flex: none; background: var(--soft); transform: rotate(45deg); transition: background .3s; }
 .safe.ok b { background: var(--laser); }
 .safe.bad b { background: var(--red); }
+.safe.risk { color: var(--amber); }
+.safe.risk b { background: var(--amber); }
 .safe.wait b { animation: wait 1s infinite; }
 #gauge dl { display: flex; gap: 32px; margin-right: auto; }
 dt { font-size: 12.5px; color: var(--soft); }
@@ -153,7 +166,7 @@ pre { white-space: pre-wrap; font: 13.5px/1.55 Saira, sans-serif; color: var(--s
 .ends { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 dialog select { max-width: 280px; }
 
-@media (max-width: 1080px) and (min-width: 821px) { #panel, #director { width: 224px; } .lamp { grid-template-columns: 72px 1fr; gap: 12px; } #pad { width: 72px; height: 72px; } #panel .pair { gap: 10px; } #panel .pair label, #panel .pair output { font-size: 13px; } #panel .pair select { font-size: 13px; } .ready #stage { --free-left: 256; --free-right: 256; } #gauge { gap: 22px; } #gauge dl { gap: 20px; } .safe { min-width: 0; } }
+@media (max-width: 1080px) and (min-width: 821px) { #look .bar { gap: 12px; } #look .kind { width: 150px; } .light { gap: 10px; } .light .spots { gap: 5px; } .light button, .light input[type=color] { width: 20px; height: 20px; } .light input[type=range] { width: 70px; } #panel, #director { width: 224px; } .lamp { grid-template-columns: 72px 1fr; gap: 12px; } #pad { width: 72px; height: 72px; } #panel .pair { gap: 10px; } #panel .pair label, #panel .pair output { font-size: 13px; } #panel .pair select { font-size: 13px; } .ready #stage { --free-left: 256; --free-right: 256; } #gauge { gap: 22px; } #gauge dl { gap: 20px; } .safe { min-width: 0; } }
 @media (max-height: 760px) and (min-width: 821px) {
   #panel { top: 62px; max-height: calc(100vh - 142px); }
   #panel .field { margin-bottom: 4px; }
@@ -178,7 +191,8 @@ dialog select { max-width: 280px; }
   #panel, #director { position: relative; inset: auto; width: auto; max-height: none; padding: 18px 20px; background: var(--room); z-index: 1; }
   #photo { position: absolute; left: 16px; top: 60px; z-index: 1; }
   #photo img { max-width: 72px; max-height: 72px; }
-  #look { position: absolute; top: 60px; left: auto; right: 16px; transform: none; width: 190px; z-index: 1; }
+  #look { position: relative; top: 0; left: 0; transform: none; z-index: 1; background: var(--room); padding: 12px 20px 0; }
+  #look .bar { flex-wrap: wrap; gap: 12px 20px; }
   #gauge { position: sticky; bottom: 0; background: var(--room); border-top: 1px solid var(--line); gap: 14px; flex-wrap: wrap; z-index: 3; padding: 12px 16px; }
   #gauge dl { gap: 18px; order: 3; width: 100%; }
   dd { font-size: 16px; }

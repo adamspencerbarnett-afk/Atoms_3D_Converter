@@ -1,9 +1,9 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 // The engine's own thread: holds the shape and its dots, so the page never stops moving while dots are laid.
 import { parseShape, placeShape } from './shape.js';
-import { planDots, MACHINE } from './auto.js';
+import { planDots, safeFor, past, MACHINE } from './auto.js';
 import { layDots, checkDots } from './dots.js';
-import { shown, hiddenDots } from './tone.js';
+import { shown, hiddenDots, bothSides } from './tone.js';
 import { machineDots, plyFile, xyzFile, dxfFile, spanOf } from './files.js';
 import { testBlock } from './testblock.js';
 
@@ -18,7 +18,10 @@ function lay(o, machine, detail, tell) {
   if (!plan.block) return { plan };
   if (plan.shift) for (let i = 2; i < mesh.position.length; i += 3) mesh.position[i] += plan.shift;
   const dots = layDots(mesh, { ...plan, seed: 7, onProgress: tell });
-  if (mesh.kind === 'solid') dots.hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.layers * plan.gapZ * 1.1);
+  // the page gets light values as whole numbers: round them here, so the file picks exactly the dots the page shows
+  dots.normal = dots.normal.map((v) => Math.round(v * 127) / 127);
+  dots.lum = dots.lum.map((v) => Math.round(v * 255) / 255);
+  if (mesh.kind === 'solid') bothSides(dots).hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.layers * plan.gapZ * 1.1);
   return { plan, dots, mesh };
 }
 
@@ -55,8 +58,11 @@ const jobs = {
     const centred = machine.origin === 'corner' ? rounded.map((v, i) => v - back[i % 3]) : rounded;
     const check = checkDots(centred, { gapXY: machine.limitXY, gapZ: machine.limitZ, beam: 'z', block: m.block });
     const safe = check.count > 0 && check.tooClose === 0 && !check.broken && dots.clipped < 0.001 && check.wall >= machine.wall - 1e-3;
+    // limits turned off: count again with the safe ones, so the warning is a fact about this file
+    const over = past(machine, { ...plan, wall: check.wall }), s = safeFor(machine);
+    const risky = over.length ? checkDots(centred, { gapXY: s.limitXY, gapZ: s.limitZ, beam: 'z', block: m.block }).tooClose : 0;
     const parts = safe && { ply: plyFile, xyz: xyzFile, dxf: dxfFile }[format](rounded);
-    return { check, safe, block: m.block, span: spanOf(rounded), blob: parts && new Blob(parts, { type: 'application/octet-stream' }) };
+    return { check, safe, over, risky, block: m.block, span: spanOf(rounded), blob: parts && new Blob(parts, { type: 'application/octet-stream' }) };
   },
   test({ machine }) {
     const t = testBlock(machine);

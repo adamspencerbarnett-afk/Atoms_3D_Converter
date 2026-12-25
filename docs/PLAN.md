@@ -13,7 +13,7 @@ One screen. The crystal fills it; controls sit around it.
    "make the face brighter", "fit a 50 x 80 block".
 4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
 
-Behind a "Machine" button, set once: smallest safe gap across and along the beam, wall margin, how the crystal lies,
+Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, wall margin, how the crystal lies,
 work area, zero point. Nobody needs it on a normal day.
 
 ## 2. Vendor steps and who does them now
@@ -88,18 +88,21 @@ correct a side. The relief of the front appears first; full 3D follows from all 
    are not numbers, dots cut off. A failed check blocks the export.
 
 ### Automatic spacing (`auto.js`)
-- Gap across = smallest safe gap + 10 % (0.09 -> 0.10 mm, the operators' usual value); along the beam the same way
+- Safe limits (`SAFE`), across / along the beam / to the glass: older green laser 0.09 / 0.27 / 4 mm, newer UV laser 0.07 / 0.14 / 3 mm
+  (sources: RESEARCH.md). With "Keep the safe limits" on, no setting goes below them. Off, the user's closer gaps are used and
+  still checked, and the page, the save window, the setup sheet and the file name all say that the file is past the safe limits.
+- Gap across = smallest gap + 10 % (0.09 -> 0.10 mm, the operators' usual value); along the beam the same way
   (0.27 -> 0.30 mm).
 - Small model: gaps stay at that value, so there are simply fewer dots. Below about 25 mm the app says that fine
   features (eyes, letters) will be lost.
-- Large model: the dot count grows with the area. When it passes the Detail budget, layers go down to 3 first, then the
+- Large model: the dot count grows with the area. When it passes the Detail budget, layers go down to 3 first (to 1 with the safe limits off), then the
   gaps widen. Gaps are never made smaller to gain brightness; a larger share of the dots is lit instead.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
-- Full 3D: dots hidden from the front by other parts are thinned ("Fade the back"), or the far side shows through the near one.
-- The page shows full 3D "Solid" (the near side covers the far side, lit from where you stand, nothing faded) or "In glass" (see-through, as
-  engraved). This changes the picture only, never the file.
+- Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
+- The crystal stands on a light base, as it will on a shelf. Its colour and strength, and "In glass" or "Solid" for full 3D, are view only.
+  "In glass" shows exactly the dots of the file. How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
-- Block: the smallest usual block that keeps the wall margin (4 mm or 5 % of the side, whichever is more), or the
+- Block: the smallest usual block that keeps the wall margin (the laser's own, or 5 % of the side, whichever is more), or the
   user's own block, which then limits the size.
 
 ## 5. The director
@@ -126,8 +129,8 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | 3 | Does the finished page do it? | real browser, screenshots, exported files checked | 0 pairs too close in PLY, XYZ and DXF |
 
 ## 8. Risks
-- **The limit is from one laboratory glass and laser.** Another machine or pulse energy can need more. The Machine page
-  writes a test crystal (six patches, 0.07 to 0.14 mm) to find the machine's own limit.
+- **The green limit is from one laboratory glass and laser, the UV limit from what makers and users report.** Another machine or pulse
+  energy can need more. The Machine page writes a test crystal (six patches) to find the machine's own limit.
 - Spacing is one cause of cracks. Pulse energy, bubbles, heat and handling are the operator's; the setup sheet names them.
 - The file is only as safe as the laser software leaves it: scaling, turning or correcting for the glass twice breaks the
   gaps. The sheet gives the outside measures of the dots so that a change is noticed.

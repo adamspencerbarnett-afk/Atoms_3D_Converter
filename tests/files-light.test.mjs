@@ -40,10 +40,12 @@ test('a standing crystal is turned, not mirrored; a corner origin has no negativ
   assert.deepEqual([...machineDots(dots, one, { beam: 'y', origin: 'corner', block }).xyz], [26, 17, 42]);
 });
 test('the test crystal: six patches, widest first, all inside the glass', () => {
-  const t = testBlock({ ...MACHINE, origin: 'corner' });
-  assert.deepEqual(t.patches.map((p) => p.gap), GAPS);
-  assert.ok(t.xyz[0] > 60, 'starts at the widest patch, on the right');
-  for (let i = 0; i < t.xyz.length; i++) assert.ok(t.xyz[i] >= 4 && t.xyz[i] <= t.block[i % 3] - 4);
+  for (const type of ['green', 'uv']) {
+    const t = testBlock({ ...MACHINE, type, origin: 'corner' });
+    assert.deepEqual(t.patches.map((p) => p.gap), GAPS[type]);
+    assert.ok(t.xyz[0] > 60, 'starts at the widest patch, on the right');
+    for (let i = 0; i < t.xyz.length; i++) assert.ok(t.xyz[i] >= 4 && t.xyz[i] <= t.block[i % 3] - 4);
+  }
 });
 test('fading the back of a full 3D shape thins only what the front hides', () => {
   const { dots, plan } = make(ball(), { size: 25 }), side = (pick, s) => pick.filter((i) => dots.xyz[i * 3 + 2] * s > 3).length;

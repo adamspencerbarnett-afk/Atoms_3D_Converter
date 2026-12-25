@@ -47,8 +47,22 @@ figcaption { font-size: 14px; color: var(--soft); margin: 8px 0; }
 .pick img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 2px; margin-bottom: 3px; }
 button[aria-pressed=true] { border-color: var(--laser); }
 .sizes { display: flex; gap: 6px; }
+.light { display: flex; align-items: center; gap: 14px; }
+.light .spots { display: flex; align-items: center; gap: 7px; }
+.light button, .light input[type=color] { flex: none; width: 24px; height: 24px; min-width: 0; padding: 0; border: 1px solid #0008; border-radius: 50%; background: var(--c); cursor: pointer; }
+.light button[aria-pressed=true], .light input.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.light input[type=color] { appearance: none; overflow: hidden; background: conic-gradient(#f55, #fd5, #5f7, #5cf, #75f, #f5c, #f55); }
+.light input[type=color]::-webkit-color-swatch-wrapper { padding: 7px; }
+.light input[type=color]::-webkit-color-swatch, .light input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+.light input[type=color]::-moz-color-swatch { width: 10px; height: 10px; margin: auto; }
+.light input[type=range] { appearance: none; flex: 1; max-width: 150px; min-width: 60px; height: 26px; margin: 0; background: transparent; cursor: pointer; --at: 50%; }
+.light input[type=range]::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(90deg, var(--ink) var(--at), #34423f var(--at)); }
+.light input[type=range]::-moz-range-track { height: 2px; background: #34423f; }
+.light input[type=range]::-moz-range-progress { height: 2px; background: var(--ink); }
+.light input[type=range]::-webkit-slider-thumb { appearance: none; width: 10px; height: 22px; margin-top: -10px; border-radius: 2px; background: var(--ink); border: 0; }
+.light input[type=range]::-moz-range-thumb { width: 10px; height: 22px; border-radius: 2px; background: var(--ink); border: 0; }
 .sizes button { flex: 1; max-width: 120px; font-variant-numeric: tabular-nums; }
-#bench { position: absolute; right: clamp(20px, 5vw, 80px); bottom: 26px; width: min(560px, 46vw); display: grid; grid-template-columns: auto 1fr; gap: 12px 14px; align-items: center; }
+#bench { position: absolute; right: clamp(20px, 5vw, 80px); bottom: 26px; width: min(560px, 46vw); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 14px; align-items: center; }
 dl { grid-column: 1 / -1; display: flex; gap: 34px; margin: 0; }
 dt { font-size: 13px; color: var(--soft); }
 dd { margin: 0; font-variant-numeric: tabular-nums; }

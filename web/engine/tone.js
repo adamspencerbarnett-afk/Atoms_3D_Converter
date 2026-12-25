@@ -39,6 +39,12 @@ export const GLSL = /* glsl */ `
     return (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
   }`;
 
+/** A full 3D shape is looked at from all round: its back takes the lamp as its front does, without a seam at the sides. */
+export function bothSides(dots) {
+  for (let i = 2; i < dots.normal.length; i += 3) dots.normal[i] = Math.abs(dots.normal[i]);
+  return dots;
+}
+
 /** Which dots other parts of a full 3D shape hide from the front: 1 where every spot around has something at least `slack` mm nearer. */
 export function hiddenDots({ count, xyz }, cell, slack) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;

@@ -45,9 +45,33 @@ pairs closer than the limit**. The dots have to be laid again for each size. Som
 | Too much energy in one place | yellowing, cracks, shattering; widen the spacing | [xTool](https://support.xtool.com/article/4197) |
 | Finding the limit of a machine | engrave a small test piece first | [xTool](https://www.xtool.com/blogs/how-to/how-to-3d-laser-engrave-crystal-bubblegram) |
 
-**Uncertain:** sources disagree on layer distance (the manual goes down to 0.15 mm, the paper stops at 0.27 mm). The app
-uses the paper's stricter value. A desktop UV laser makes smaller dots and may allow closer spacing, but no source gave a
-tested number, so the app does not assume it. The limit is a setting, and a test block file helps to find it.
+**Uncertain:** sources disagree on layer distance (the manual goes down to 0.15 mm, the paper stops at 0.27 mm). For green lasers the
+app uses the paper's stricter value.
+
+## Older and newer lasers
+Read 2026-12-24. Older crystal machines use a green laser (532 nm). Newer desktop ones use an ultraviolet laser (355 nm), such as the
+xTool F2 Ultra UV and the ComMarker Omni X. Their dots are smaller, so they are run closer together.
+
+| Newer UV laser | Across | Between layers | Source |
+|---|---|---|---|
+| ComMarker, official 3D glass guide | 0.06 mm | 0.06 mm | [ComMarker](https://blog.commarker.com/archives/55343) |
+| Cockpit 3D on an xTool F2 Ultra UV | 0.07 mm best; 0.04 mm showed problems and took far longer | 0.07 mm | [FauxHammer](https://www.fauxhammer.com/tutorials/cockpit-3d-how-to-make-and-sell-professional-3d-crystal-portraits-from-photos/) |
+| One photo at 0.03, 0.04, 0.05 and 0.06 mm, same machine | 0.06 mm best; 0.03 mm washed out and "a bit burnt" | 0.04 mm | [L3D Accessories](https://www.l3daccessories.com/blogs/learn/crystal-inner-engraving-xtool-f2-ultra-uv) |
+| Maker of a point cloud converter | 0.06 - 0.07 mm; never under 0.05 mm | never under 0.10 mm along the beam | [Photo2Crystal](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) |
+| Patent: dots of 0.035 mm split the glass between them below | 0.07 mm | | [US 6,333,486](https://patents.google.com/patent/US6333486B1/en) |
+
+| Safe limit in the app | Across | Along the beam | To the glass | Rests on |
+|---|---|---|---|---|
+| Older, green | 0.09 mm | 0.27 mm | 4 mm | the laboratory paper above |
+| Newer, UV | 0.07 mm | 0.14 mm | 3 mm | the reports in this table |
+
+- **No laboratory test of UV spacing was found.** 0.07 mm is the widest of the usual values, so the careful one. 0.14 mm is this app's own
+  choice: twice the gap across, because a dot is longer along the beam. It is wider than what UV users run.
+- 3 mm to the glass is Photo2Crystal's figure. xTool asks for [1 - 2 mm on irregular glass](https://support.xtool.com/article/2713).
+- xTool's own tool starts at 0.03 mm and lets the user go [from 0.02 to 2](https://support.xtool.com/article/3007). A default is not a
+  safe limit: xTool also says that [too small a point spacing cracks and yellows crystal](https://support.xtool.com/article/4197).
+- Layer height in xTool Studio: FauxHammer sets it equal to the file's layer distance. Whether Studio cuts a point cloud into its own
+  layers is not documented.
 
 ## Which AI makes the shape
 | Job | Choice | Why |

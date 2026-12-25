@@ -1,17 +1,17 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// What gives clothing, hair and machines their definition: two small signals for every spot of the surface, -1 to 1.
+// What gives clothing, hair and machines their definition: three small signals for every spot of the surface, -1 to 1.
 //   texture: the picture is lighter (+) or darker (-) here than just around it: cloth patterns, seams, hair, eyes
 //   folds:   the surface stands out (+) or lies deeper (-) here than just around it: creases, edges, noses, panels
-// Two sliders decide how much of them goes into the light (tone.js). Made once for each shape; the size does not matter.
+//   fine:    the picture is lighter or darker here than right beside it: single hairs, lashes, stitches, the rim of an eye
+// Sliders decide how much of them goes into the light (tone.js). Made once for each shape; the size does not matter.
 import { normals } from './shape.js';
 
-const AROUND = 0.018;                                         // "just around it", as a share of the subject's longest side
+const AROUND = 0.018, BESIDE = 0.002;                         // "just around it" and "right beside it", as shares of the subject's longest side
 
-/** Puts `mark` (Int8: texture, folds, texture, folds, ...) on a shape: one pair for each grid spot or mesh corner. */
+/** Puts `mark` (Int8: texture, folds, fine, texture, folds, fine, ...) on a shape: three for each grid spot or mesh corner. */
 export function addMarks(shape) {
-  const [light, high] = shape.kind === 'solid' ? ofMesh(shape) : ofGrid(shape), n = light.length, mark = new Int8Array(n * 2);
-  even(light, 0.05).forEach((v, i) => { mark[i * 2] = v; });
-  even(high, 0.001).forEach((v, i) => { mark[i * 2 + 1] = v; });
+  const found = shape.kind === 'solid' ? ofMesh(shape) : ofGrid(shape), mark = new Int8Array(found[0].length * 3);
+  [0.05, 0.001, 0.04].forEach((least, k) => even(found[k], least).forEach((v, i) => { mark[i * 3 + k] = v; }));
   shape.mark = mark;
   return shape;
 }
@@ -26,14 +26,12 @@ function even(x, least) {
 }
 
 function ofGrid({ grid: G, box, mask, light, height, facts }) {
-  const size = Math.max(box[2] - box[0], box[3] - box[1]) * G, r = Math.max(1, Math.round(size * AROUND * 0.8)), deep = facts?.depth ?? 0.38, n = G * G;
-  const twice = (v) => sums(sums(v, G, r), G, r), here = new Float32Array(n);
+  const size = Math.max(box[2] - box[0], box[3] - box[1]) * G, reach = (share) => Math.max(1, Math.round(size * share)), deep = facts?.depth ?? 0.38, n = G * G, here = new Float32Array(n);
   for (let i = 0; i < n; i++) here[i] = mask[i] ? 1 : 0;
-  const weight = twice(here);
-  return [[light, 1 / 255], [height, deep / 65535]].map(([from, by]) => {      // each spot less the average around it, inside the subject only
-    const v = new Float32Array(n), out = new Float32Array(n);
+  return [[light, 1 / 255, reach(AROUND * 0.8)], [height, deep / 65535, reach(AROUND * 0.8)], [light, 1 / 255, reach(BESIDE)]].map(([from, by, r]) => {      // each spot less the average around it, inside the subject only
+    const v = new Float32Array(n), out = new Float32Array(n), twice = (x) => sums(sums(x, G, r), G, r);
     for (let i = 0; i < n; i++) if (mask[i]) v[i] = from[i] * by;
-    const soft = twice(v);
+    const soft = twice(v), weight = twice(here);
     for (let i = 0; i < n; i++) if (mask[i]) out[i] = v[i] - soft[i] / weight[i];
     return out;
   });
@@ -89,7 +87,7 @@ function ofMesh({ position: P, index: T, light }) {
   // number of steps, and give the same kind of soft average.
   const steps = Math.min(40, Math.max(3, Math.round((1.6 * AROUND) / (edges / (T.length / 3) || 1))));
   let before = x.slice(), now = step(x, new Float32Array(n * 4)), spare = new Float32Array(n * 4), all = 1;
-  const soft = x.slice();
+  const soft = x.slice(), fine = Float32Array.from(light, (_, i) => x[i * 4 + 3] - now[i * 4 + 3]);
   for (let j = 1; j <= steps; j++) {
     const w = 2 * (1 - j / (steps + 1));
     for (let i = 0; i < soft.length; i++) soft[i] += w * now[i];
@@ -105,5 +103,5 @@ function ofMesh({ position: P, index: T, light }) {
     high[i] = (x[j] - soft[j] / all) * N[k] + (x[j + 1] - soft[j + 1] / all) * N[k + 1] + (x[j + 2] - soft[j + 2] / all) * N[k + 2];
     mean += high[i] / n;
   }
-  return [own, high.map((v) => v - mean)];                    // a body is round everywhere: only what is rounder than usual counts
+  return [own, high.map((v) => v - mean), fine];                  // a body is round everywhere: only what is rounder than usual counts
 }

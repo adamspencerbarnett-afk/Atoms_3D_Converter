@@ -1,16 +1,20 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 // Size, dot count and skin -> everything the vendor used to work out by hand: gaps, layers, block, margin.
 
-/** Safe limits for each kind of laser, mm (sources: docs/RESEARCH.md). green: measured, arXiv 2512.20506. uv: smaller dots, so closer
- *  gaps; what makers and users run (0.06-0.07), with twice as much along the beam, because each dot is longer that way. */
+/** The closest gaps that still work for each kind of laser, mm: one step closer, people report haze, burnt spots or cracks (docs/RESEARCH.md, "The closest
+ *  dots that work"). They are the edge, not the middle: power, lens and glass move it, and the test crystal finds it for one machine. */
 export const SAFE = {
-  green: { limitXY: 0.09, limitZ: 0.27, wall: 4 },
-  uv: { limitXY: 0.07, limitZ: 0.14, wall: 3 },
+  green: { limitXY: 0.07, limitZ: 0.14, wall: 4 },
+  uv: { limitXY: 0.05, limitZ: 0.06, wall: 3 },
 };
+/** The limits of earlier versions: machine settings kept from then move on to the new ones. */
+export const BEFORE = { green: [0.09, 0.27], uv: [0.07, 0.14] };
+/** How wide one dot is, mm. Only for the picture on the page: small dots close together are what makes fine detail. */
+export const SPOT = { green: 0.04, uv: 0.03 };
 /** `free`: the user has turned the safe limits off. beam: along z, the crystal lies on its back (the page knows only this); along y, it stands. */
-export const MACHINE = { type: 'green', free: false, ...SAFE.green, beam: 'z' };
+export const MACHINE = { type: 'uv', free: false, ...SAFE.uv, beam: 'z' };
 const LIMITS = ['limitXY', 'limitZ', 'wall'];
-export const safeFor = (m) => SAFE[m.type] ?? SAFE.green;
+export const safeFor = (m) => SAFE[m.type] ?? SAFE[MACHINE.type];
 /** The machine as it may be used: with the safe limits on, nothing goes below them. */
 export function held(m) {
   if (m.free) return m;
@@ -26,11 +30,11 @@ export function past(m, { gapXY, gapZ, wall }) {
 export const DOTS = { start: 0.5, safe: 1, most: 1.5 };
 /** For tone.js. Not more than this: past it the shadows fill up too, and the figure turns into a flat white shape. */
 export const fillFor = (dots) => 2 ** ((dots < DOTS.start ? 4 : 4.6) * (Math.min(DOTS.safe, dots) - DOTS.start));
-const BUDGET = 800000, MOST = 3200000;                        // the most dots laid at the start, and ever
-/** The skin of dots, counted in layers from the surface in. A picture's relief is seen from one side: 3, the least operators use. A full figure is
- *  seen from all sides and through its far side as well: 2, or its arms fill up and its face blurs. Sources and tests: docs/RESEARCH.md. */
-export const LAYERS = { relief: 3, solid: 2, most: 8 };
-export const budgetFor = (dots) => Math.round(BUDGET * 4 ** Math.max(0, Math.min(DOTS.most, dots) - DOTS.start));
+const BUDGET = 2000000, MOST = 4500000;                       // the most dots laid at the start, and ever
+/** The skin of dots, counted in layers from the surface in. Two: one alone has too few dots for eyes and soft shades; more add light, but hardly any
+ *  detail, smear it when the crystal is turned, and cost time and heat (measured: docs/RESEARCH.md, "How many layers"). */
+export const LAYERS = { relief: 2, solid: 2, most: 10 };
+export const budgetFor = (dots) => Math.round(BUDGET * (MOST / BUDGET) ** Math.max(0, Math.min(DOTS.most, dots) - DOTS.start));
 /** The machine as the Dot count control uses it: past the safe mark, and only with the safe limits off, its gaps shrink. */
 export function pressed(m, dots = DOTS.start) {
   const k = m.free ? 1 - Math.max(0, Math.min(DOTS.most, dots) - DOTS.safe) : 1;
@@ -41,14 +45,17 @@ export const PLANE = 0.04;
 /** The crystal's sides, mm: the start, and the least and most that can be typed. */
 export const CRYSTAL = { start: [50, 50, 50], least: 20, most: 300 };
 const BLOCKS = [[50, 50, 50], [50, 80, 50], [80, 50, 50], [60, 60, 60], [60, 100, 60], [100, 60, 60], [80, 80, 80], [80, 120, 80], [120, 80, 80], [100, 100, 100], [100, 150, 100], [150, 100, 100], [150, 150, 150]];
-const SPARE = 1.1;                                            // 10 % over the limit: 0.09 -> 0.10 mm, what operators use
-const LAYER = 1.08;                                           // gap units between shells
+const SPARE = 1.02;                                           // a hair over the limit: these gaps are the least between two dots, the usual one is a third wider
+/** Shells lie a whole number of flat layers apart, mm: anything between would be rounded into the gap of its neighbour and lost. */
+const stepOf = (gapZ) => Math.ceil(gapZ / PLANE - 1e-6) * PLANE;
+const layerOf = (gapZ) => stepOf(gapZ) / gapZ + 1e-4;         // the same in gap units
 const FILL = 0.56;                                            // dots laid per gap unit of area (tests hold it to this)
 
-const BRIGHT = 180;                                           // dots per mm2 seen from the front that count as fully lit
+/** Dots per mm2 seen from the front that count as fully lit: two layers at the closest gap. They cover about 0.4 of what lies behind them. */
+const bright = (m) => 0.39 / (SPOT[m.type] ?? SPOT.uv) ** 2;
 
 /** How deep a skin of `layers` is, mm (0: a single sheet). The same for a lying and a standing crystal, so both look alike. */
-const deepOf = (layers, gapZ) => (layers > 1 ? layers * LAYER * gapZ : 0);
+const deepOf = (layers, gapZ) => (layers > 1 ? layers * stepOf(gapZ) : 0);
 /** Room kept behind a relief for its shells, mm: for the thickest skin, so that changing it never changes the crystal. */
 export const behind = (m) => (m.beam === 'z' ? deepOf(LAYERS.most, m.limitZ * SPARE) : 0);
 
@@ -56,27 +63,31 @@ function fits(extent, block, m) {
   return extent.every((v, i) => v <= block[i] - 2 * m.wall + 1e-6);
 }
 
-/** Area of the surface in gap units (what decides the number of dots). */
-export function gapArea(mesh, gapXY, gapZ, beam) {
-  const { position: P, index: T } = mesh, sx = 1 / gapXY, sy = 1 / (beam === 'y' ? gapZ : gapXY), sz = 1 / (beam === 'y' ? gapXY : gapZ);
-  let sum = 0;
+/** The surface sorted by how much it leans, mm2 in 64 steps from along the beam to square to it: enough to know its area in gap units for any gaps. */
+function leaning({ position: P, index: T }, beam) {
+  const bins = new Float64Array(64);
   for (let i = 0; i < T.length; i += 3) {
     const a = T[i] * 3, b = T[i + 1] * 3, c = T[i + 2] * 3;
-    const ux = (P[b] - P[a]) * sx, uy = (P[b + 1] - P[a + 1]) * sy, uz = (P[b + 2] - P[a + 2]) * sz, vx = (P[c] - P[a]) * sx, vy = (P[c + 1] - P[a + 1]) * sy, vz = (P[c + 2] - P[a + 2]) * sz;
-    const p = uy * vz - uz * vy, q = uz * vx - ux * vz, r = ux * vy - uy * vx;
-    sum += Math.sqrt(p * p + q * q + r * r) / 2;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const p = uy * vz - uz * vy, q = uz * vx - ux * vz, r = ux * vy - uy * vx, all = Math.sqrt(p * p + q * q + r * r);
+    if (all) bins[Math.min(63, Math.floor((Math.abs(beam === 'y' ? q : r) / all) * 64))] += all / 2;
   }
-  return sum;
+  return bins;
+}
+/** Area in gap units (what decides the number of dots). On flat layers two dots keep the gap along the beam only from the next whole layer on. */
+function gapArea(bins, gapXY, gapZ) {
+  const flat = (gapXY / stepOf(gapZ)) ** 2;
+  return bins.reduce((sum, mm2, i) => { const c = ((i + 0.5) / 64) ** 2; return sum + mm2 * Math.sqrt(c + flat * (1 - c)); }, 0) / gapXY ** 2;
 }
 
 /** How many of `shells` find room, as a share: they hinder each other a little, and stop at the depth of the skin or the middle of a thin part. */
 function room({ thick, normal: N, kind, turned }, shells, skin, gapXY, gapZ, m) {
   let share = shells < 3 ? 0.92 : 0.72 + 0.4 / shells;
   if (N && shells > 1 && (kind === 'solid' || turned || m.beam === 'y')) {
-    const count = N.length / 3, step = Math.max(1, Math.floor(count / 3000)), gy = m.beam === 'y' ? gapZ : gapXY, gz = m.beam === 'y' ? gapXY : gapZ;
+    const count = N.length / 3, step = Math.max(1, Math.floor(count / 3000)), gy = m.beam === 'y' ? gapZ : gapXY, gz = m.beam === 'y' ? gapXY : gapZ, layer = layerOf(gapZ);
     let sum = 0, n = 0;
     for (let i = 0; i < count; i += step, n++) {
-      const x = N[i * 3] * gapXY, y = N[i * 3 + 1] * gy, z = N[i * 3 + 2] * gz, one = (LAYER * Math.hypot(x * gapXY, y * gy, z * gz)) / (Math.hypot(x, y, z) || 1);
+      const x = N[i * 3] * gapXY, y = N[i * 3 + 1] * gy, z = N[i * 3 + 2] * gz, one = (layer * Math.hypot(x * gapXY, y * gy, z * gz)) / (Math.hypot(x, y, z) || 1);
       sum += Math.min(1, (1 + Math.max(0, Math.min(skin, thick ? 0.5 * thick[i] : skin) / one - 0.5)) / shells);
     }
     share *= sum / n;
@@ -92,11 +103,11 @@ function room({ thick, normal: N, kind, turned }, shells, skin, gapXY, gapZ, m) 
  */
 export function spacing(mesh, { dots = DOTS.start, layers = null, budget = budgetFor(dots) }, m = MACHINE) {
   const usually = LAYERS[mesh.kind] ?? LAYERS.relief, more = m.beam === 'y' ? Math.round(m.limitZ / m.limitXY) : 1;
-  const areas = new Map(), area = (xy, z, beam) => { const key = xy + ' ' + z; if (!areas.has(key)) areas.set(key, gapArea(mesh, xy, z, beam)); return areas.get(key); };
+  const bins = leaning(mesh, m.beam);
   const plan = (m, budget, want, like) => {
-    const xy = m.limitXY * SPARE, z = m.limitZ * SPARE, one = area(xy, z, m.beam) * FILL;
+    const xy = m.limitXY * SPARE, z = m.limitZ * SPARE;
     const at = (k) => Math.max(1, Math.min(want, Math.floor(LAYERS.most / k + 1e-6))), deep = (n) => (n > 1 ? n * more : 1);   // wider gaps, fewer layers in the room kept for them
-    const laid = (k) => ((one * deep(at(k))) / (k * k)) * room(mesh, deep(at(k)), deepOf(at(k), z * k), xy * k, z * k, m);
+    const laid = (k) => gapArea(bins, xy * k, z * k) * FILL * deep(at(k)) * room(mesh, deep(at(k)), deepOf(at(k), z * k), xy * k, z * k, m);
     if (like) budget = Math.max(budget, Math.min(MOST, laid(like.k)));      // a thicker skin must not cost the front its dots
     let k = 1;                                                // how much wider than the safe gap
     for (let i = 0; i < 20 && laid(k) > budget * 1.001; i++) k *= Math.max(1.002, Math.sqrt(laid(k) / budget));
@@ -108,8 +119,8 @@ export function spacing(mesh, { dots = DOTS.start, layers = null, budget = budge
   // models, so that a size change does not read as a light change. Past 1.5 there are simply too few: say so.
   // Measured on the usual dots, not on the user's: more dots than usual must look like more.
   // A full figure is seen through: the dots of its far side add to the near ones.
-  const share = (front) => Math.pow(BRIGHT / (front * (mesh.kind === 'solid' ? 2 : 1)), 0.6);
-  return { ...now, front: usual.front, dense: now.expected / usual.expected, layerGap: LAYER, level: Math.min(1.5, Math.max(0.55, share(usual.front))), faint: share(now.front) > 1.6 };
+  const share = (front) => Math.pow(bright(m) / (front * (mesh.kind === 'solid' ? 2 : 1)), 0.6);
+  return { ...now, front: usual.front, dense: now.expected / usual.expected, layerGap: layerOf(now.gapZ), level: Math.min(1.5, Math.max(0.55, share(usual.front))), faint: share(now.front) > 1.6 };
 }
 
 /** What asks for new dots, as one word: the size and turn, the skin, the gaps and how many dots there may be. need: more than this many have no room anyway. */
@@ -129,6 +140,6 @@ export function planDots(mesh, o, m = MACHINE) {
   const block = blockFor(mesh.extent, o.block, m);
   if (!block) return { ...s, block: null };
   const w = m.wall, sheet = mesh.kind !== 'solid' && m.beam !== 'y';      // a relief that faces the viewer has its skin straight behind it
-  return { ...s, block, wall: w, shift: sheet ? s.skin / 2 : 0, beam: m.beam, plane: PLANE, inward: sheet && !mesh.turned ? 'back' : 'normal', closed: mesh.kind === 'solid',
+  return { ...s, block, wall: w, shift: sheet ? s.skin / 2 : 0, beam: m.beam, plane: PLANE, facing: sheet, inward: sheet && !mesh.turned ? 'back' : 'normal', closed: mesh.kind === 'solid',
     bounds: { min: block.map((v) => -v / 2 + w), max: block.map((v) => v / 2 - w) } };
 }

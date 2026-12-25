@@ -6,12 +6,14 @@
 export const FLOOR = 0.045;                                   // dark hair and shadows keep a faint trace of their shape
 
 const MARK = 0.4;                                             // light a full mark adds at strength 1
+const SOFT = 0.62;                                            // from here on light grows ever more slowly: bright skin keeps its shading instead of turning into one white patch
 
 /**
  * s: { brightness -1..1 (evens out dark and light pictures), contrast -2..2, sculpt 0..2 (0 = the picture's own light, 1 = the lamp, 2 = a
  *      harder lamp), light [x, y],
  *      fill: the Dot count control: 1 = the start, less = fewer dots everywhere, more = up to nearly all of the set, brightest parts first;
- *      texture, folds 0..2: how much of marks.js goes into the light; dark -1..1: more or fewer dots in dark parts;
+ *      texture, folds, sharp 0..2: how much of marks.js goes into the light, detail 0..2: all three at once; dark, bright -1..1: more or fewer dots in
+ *      dark and in bright parts;
  *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
  *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
  *      steep walls are thinned, for shapes seen from all sides (edge-on, their dots pile up into a bright outline);
@@ -22,31 +24,33 @@ export function toneUniforms(s) {
   const r = Math.hypot(x, y);
   if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
   return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness,
-    dark: 0.35 * (s.dark ?? 0), cloth: MARK * (s.texture ?? 0), folds: MARK * (s.folds ?? 0), fill: s.fill ?? 1,
+    dark: 0.35 * (s.dark ?? 0), high: 0.35 * (s.bright ?? 0), cloth: MARK * (s.texture ?? 0) * (s.detail ?? 1), folds: MARK * (s.folds ?? 0) * (s.detail ?? 1), fine: MARK * (s.sharp ?? 0) * (s.detail ?? 1), fill: s.fill ?? 1,
     level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0, over: s.over ?? 0 };
 }
 
 /** hid: the dot's state (scene.js): 1 hidden by its own object, 2 by another one, 3 by both. */
-export function density(lum, nx, ny, nz, u, hid = 0, texture = 0, folds = 0) {
+export function density(lum, nx, ny, nz, u, hid = 0, texture = 0, folds = 0, fine = 0) {
   const d = Math.max(0, (nx * u.lamp[0] + ny * u.lamp[1] + nz * u.lamp[2]) * 0.6 + 0.4);
   const mix = Math.min(1, u.sculpt), hard = Math.max(0, u.sculpt - 1), soft = 0.12 + 0.98 * d * d;
   const shade = Math.max(0, soft + hard * (soft - 0.8));      // past 1 the lit side gets brighter and the shadows deeper
   let t = Math.max(0, lum * (1 - mix + mix * shade) + mix * mix * (0.8 - lum) * shade * 0.6);
-  t += u.dark * Math.max(0, 1 - t) ** 2 + u.cloth * texture + u.folds * folds;       // `dark` fades out towards the light parts
-  t = Math.min(1, Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift));
+  t += u.dark * Math.max(0, 1 - t) ** 2 + u.high * Math.min(1, t) ** 2 + u.cloth * texture + u.folds * folds + u.fine * fine;       // `dark` fades out towards the light parts, `high` towards the dark ones
+  t = Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift);
+  if (t > SOFT) t = 1 - (1 - SOFT) * Math.exp((SOFT - t) / (1 - SOFT));
   const share = Math.min(1, (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level);
   return (u.fill < 1 ? share * u.fill : 1 - Math.pow(1 - share, u.fill)) * (1 - u.limb * (1 - Math.abs(nz))) * (1 - Math.max(hid & 1 ? u.rear : 0, hid & 2 ? u.over : 0));
 }
 
 export const GLSL = /* glsl */ `
-  uniform vec3 lamp; uniform float sculpt, gain, lift, dark, cloth, folds, fill, level, curve, limb, rear, over;
-  float density(float lum, vec3 n, float hid, vec2 mark) {
+  uniform vec3 lamp; uniform float sculpt, gain, lift, dark, high, cloth, folds, fine, fill, level, curve, limb, rear, over;
+  float density(float lum, vec3 n, float hid, vec3 mark) {
     float d = max(0.0, dot(n, lamp) * 0.6 + 0.4);
     float mx = min(1.0, sculpt), hard = max(0.0, sculpt - 1.0), soft = 0.12 + 0.98 * d * d;
     float shade = max(0.0, soft + hard * (soft - 0.8));
     float t = max(0.0, lum * (1.0 - mx + mx * shade) + mx * mx * (0.8 - lum) * shade * 0.6);
-    t += dark * max(0.0, 1.0 - t) * max(0.0, 1.0 - t) + dot(vec2(cloth, folds), mark);
-    t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
+    t += dark * max(0.0, 1.0 - t) * max(0.0, 1.0 - t) + high * min(1.0, t) * min(1.0, t) + dot(vec3(cloth, folds, fine), mark);
+    t = max(0.0, (t - 0.42) * gain + 0.42 + lift);
+    if (t > ${SOFT}) t = 1.0 - ${1 - SOFT} * exp((${SOFT} - t) / ${1 - SOFT});
     float share = min(1.0, (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level);
     return (fill < 1.0 ? share * fill : 1.0 - pow(1.0 - share, fill)) * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - max(rear * mod(hid, 2.0), over * mod(floor(hid * 0.5), 2.0)));
   }
@@ -82,7 +86,7 @@ export function shown(dots, s) {
   let n = 0;
   for (let i = 0; i < dots.count; i++) {
     if (hidden && hidden[i] > 3) continue;                    // not there: another object's dots are too near
-    const share = density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 2] / 127 : 0, K ? K[i * 2 + 1] / 127 : 0);
+    const share = density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 3] / 127 : 0, K ? K[i * 3 + 1] / 127 : 0, K ? K[i * 3 + 2] / 127 : 0);
     if (rank[i] < (E ? (E[i * 2] * share + E[i * 2 + 1] * full) / 255 : share)) out[n++] = i;
   }
   return out.slice(0, n);

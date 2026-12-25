@@ -90,6 +90,7 @@
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
   <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="3" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
+  <div class="field key"><label for="detail">Detail</label><output id="o-detail"></output><input id="detail" type="range" min="0" max="2" step="0.01" aria-describedby="n-detail"><small id="n-detail">Eyes, hair, cloth and edges stand out more. Fine-tune it under Advanced settings.</small></div>
   <div class="lamp">
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
     <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
@@ -119,10 +120,13 @@
     <div>
       <label class="check"><input type="checkbox" id="hold"> Keep the safe limits</label>
       <p id="n-hold" class="hint"></p>
-      <div class="field key"><label for="layers">Skin thickness</label><output id="o-layers"></output><input id="layers" type="range" min="1" max="8" step="1" aria-describedby="n-layers"><small id="n-layers"></small></div>
+      <div class="field key"><label for="layers">Skin thickness</label><output id="o-layers"></output><input id="layers" type="range" min="1" max="10" step="1" aria-describedby="n-layers"><small id="n-layers"></small></div>
+      <div class="field key"><label for="sharp">Sharpness</label><output id="o-sharp"></output><input id="sharp" type="range" min="0" max="2" step="0.01" aria-describedby="n-sharp"><small id="n-sharp">The finest lines: single hairs, lashes, stitches.</small></div>
       <div class="field key"><label for="texture">Clothing and texture</label><output id="o-texture"></output><input id="texture" type="range" min="0" max="2" step="0.01" aria-describedby="n-texture"><small id="n-texture">Brings out patterns, seams, hair and eyes from the picture.</small></div>
       <div class="field key"><label for="folds">Folds and edges</label><output id="o-folds"></output><input id="folds" type="range" min="0" max="2" step="0.01" aria-describedby="n-folds"><small id="n-folds">Brings out creases and edges from the shape.</small></div>
+      <div class="field key"><label for="brightness">Brightness</label><output id="o-brightness"></output><input id="brightness" type="range" min="-1" max="1" step="0.01" aria-describedby="n-brightness"><small id="n-brightness">More or fewer dots everywhere, most of all in the middle tones.</small></div>
       <div class="field key"><label for="dark">Dark parts</label><output id="o-dark"></output><input id="dark" type="range" min="-1" max="1" step="0.01" aria-describedby="n-dark"><small id="n-dark">Right: more dots in dark hair and black cloth. Left: clearer glass there.</small></div>
+      <div class="field key"><label for="bright">Bright parts</label><output id="o-bright"></output><input id="bright" type="range" min="-1" max="1" step="0.01" aria-describedby="n-bright"><small id="n-bright">Left: more shading in light skin and white cloth. Right: they shine more.</small></div>
       <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
       <label class="check" id="f-over" title="Crystal is see-through: without this, an object behind shines through the one in front" hidden><input type="checkbox" id="over"> Fade what stands behind another object</label>
     </div>
@@ -233,7 +237,7 @@
   <h2 id="t-machine">Machine</h2>
   <p>Set once for your laser. Dots never come closer than these gaps, and objects cannot be moved closer to the glass than the clear distance.</p>
   <div class="grid">
-    <label for="m-type">Laser</label><select id="m-type"><option value="green">Older: green, 532 nm</option><option value="uv">Newer: UV, 355 nm</option></select>
+    <label for="m-type">Laser</label><select id="m-type"><option value="uv">Newer: UV, 355 nm</option><option value="green">Older: green, 532 nm</option></select>
     <label for="m-xy">Smallest gap across, mm</label><input id="m-xy" type="number" min="0.02" max="0.5" step="0.005">
     <label for="m-z">Smallest gap along the beam, mm</label><input id="m-z" type="number" min="0.02" max="1" step="0.01">
     <label for="m-wall">Clear distance to the glass, mm</label><input id="m-wall" type="number" min="1" max="20" step="0.5">

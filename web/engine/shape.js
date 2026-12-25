@@ -80,19 +80,19 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
   const i0 = Math.max(0, Math.floor(x0 * G) - 1), j0 = Math.max(0, Math.floor(y0 * G) - 1);
   const W = Math.floor((Math.min(G - 1, Math.ceil(x1 * G)) - i0) / step) + 1, H = Math.floor((Math.min(G - 1, Math.ceil(y1 * G)) - j0) / step) + 1;
   const cx = ((x0 + x1) / 2) * G - 0.5, cy = ((y0 + y1) / 2) * G - 0.5;
-  const id = new Int32Array(W * H).fill(-1), P = new Float32Array(W * H * 3), L = new Float32Array(W * H), M = shape.mark, marks = M && new Float32Array(W * H * 2);
+  const id = new Int32Array(W * H).fill(-1), P = new Float32Array(W * H * 3), L = new Float32Array(W * H), M = shape.mark, marks = M && new Float32Array(W * H * 3);
   let n = 0;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const gi = i0 + i * step, gj = j0 + j * step;
     if (!shape.mask[gj * G + gi]) continue;
-    let h = 0, l = 0, c = 0, m0 = 0, m1 = 0;                  // the average of the step's cell, inside the mask
+    let h = 0, l = 0, c = 0, m0 = 0, m1 = 0, m2 = 0;                  // the average of the step's cell, inside the mask
     for (let b = 0; b < step; b++) for (let a = 0; a < step; a++) {
       const g = Math.min(G - 1, gj + b) * G + Math.min(G - 1, gi + a);
-      if (shape.mask[g]) { h += shape.height[g]; l += shape.light[g]; c++; if (M) { m0 += M[g * 2]; m1 += M[g * 2 + 1]; } }
+      if (shape.mask[g]) { h += shape.height[g]; l += shape.light[g]; c++; if (M) { m0 += M[g * 3]; m1 += M[g * 3 + 1]; m2 += M[g * 3 + 2]; } }
     }
     id[j * W + i] = n;
     P[n * 3] = (gi - cx) * px * width; P[n * 3 + 1] = (cy - gj) * px; P[n * 3 + 2] = (h / c / 65535 - 0.5) * depth;
-    if (M) { marks[n * 2] = m0 / c / 127; marks[n * 2 + 1] = m1 / c / 127; }
+    if (M) { marks[n * 3] = m0 / c / 127; marks[n * 3 + 1] = m1 / c / 127; marks[n * 3 + 2] = m2 / c / 127; }
     L[n++] = l / c / 255;
   }
   // Where one part stands in front of another the grid would stretch a wall between them: leave those triangles out.
@@ -106,7 +106,7 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
     if (d >= 0) { const z = P[d * 3 + 2]; if ((z > hi ? z : hi) - (z < lo ? z : lo) <= cliff) { T[t++] = b; T[t++] = c; T[t++] = d; } }
   }
   const position = P.slice(0, n * 3), index = T.slice(0, t);
-  return { position, index, normal: normals(position, index), lum: L.slice(0, n), mark: marks && marks.slice(0, n * 2), extent: shapeSize(shape, { size, depth, width }) };
+  return { position, index, normal: normals(position, index), lum: L.slice(0, n), mark: marks && marks.slice(0, n * 3), extent: shapeSize(shape, { size, depth, width }) };
 }
 
 function placeSolid(shape, { size, width = 1, deep = 1 }) {

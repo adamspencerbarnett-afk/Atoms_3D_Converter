@@ -5,19 +5,22 @@ How to save a file, test it safely, and find the right settings for your own mac
 **You need** a laser made for engraving *inside* glass (a pulsed green or UV laser, also called subsurface or 3D crystal
 engraving) and clear optical crystal such as K9 or BK7. A CO2, diode or normal fibre laser cannot do this.
 
-> The limits for green lasers come from [one laboratory study](https://arxiv.org/abs/2512.20506) on BK7 glass, those for UV lasers from what
-> [makers and users report](RESEARCH.md#older-and-newer-lasers). Files from this app have not been tried on a real machine by the developer yet. Do the test crystal first.
+> The limits are the closest dots that [makers and users report as working](RESEARCH.md#the-closest-dots-that-work), so they are near the edge on purpose: that is
+> where the fine, ghost-like look comes from. Power, lens and glass move the edge. Files from this app have not been tried on a real machine by the developer
+> yet. **Do the test crystal first.**
 
 ## 1. Tell the app about your machine
 Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/web/)):
-- **Laser:** older green (532 nm) or newer UV (355 nm, such as the xTool F2 Ultra UV). This sets the safe limits:
+- **Laser:** newer UV (355 nm, such as the xTool F2 Ultra UV), where the app starts, or older green (532 nm). This sets the safe limits:
 
 | Laser | Gap across | Gap along the beam | Clear distance to the glass |
 |---|---|---|---|
-| Older, green | 0.09 mm | 0.27 mm | 4 mm |
-| Newer, UV | 0.07 mm | 0.14 mm | 3 mm |
+| Newer, UV | 0.05 mm | 0.06 mm | 3 mm |
+| Older, green | 0.07 mm | 0.14 mm | 4 mm |
 
   An infrared (1064 nm) crystal laser is not covered by these sources. Start with the green limits and the test crystal.
+- Careful start for a green laser: a [laboratory test](https://arxiv.org/abs/2512.20506) on BK7 glass found cracks closer than 0.09 mm across and 0.27 mm along
+  the beam. If your test crystal cracks, enter those two numbers.
 - **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
   **Dot count** past its red line. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
   the file name. Use a spare piece and low power.
@@ -34,12 +37,12 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 
 | Marks | Green: across | Green: along the beam | UV: across | UV: along the beam |
 |---|---|---|---|---|
-| 1 | 0.07 mm | 0.24 mm | 0.04 mm | 0.08 mm |
-| 2 | 0.08 mm | 0.24 mm | 0.05 mm | 0.12 mm |
-| 3 | 0.09 mm | 0.28 mm | 0.06 mm | 0.12 mm |
-| 4 | 0.10 mm | 0.32 mm | 0.07 mm | 0.16 mm |
-| 5 | 0.12 mm | 0.36 mm | 0.08 mm | 0.16 mm |
-| 6 | 0.14 mm | 0.44 mm | 0.10 mm | 0.20 mm |
+| 1 | 0.05 mm | 0.12 mm | 0.03 mm | 0.04 mm |
+| 2 | 0.06 mm | 0.12 mm | 0.04 mm | 0.08 mm |
+| 3 | 0.07 mm | 0.16 mm | 0.05 mm | 0.08 mm |
+| 4 | 0.08 mm | 0.16 mm | 0.06 mm | 0.08 mm |
+| 5 | 0.10 mm | 0.20 mm | 0.07 mm | 0.12 mm |
+| 6 | 0.12 mm | 0.24 mm | 0.08 mm | 0.12 mm |
 
 The patches run from the widest gap to the tightest, so the useful ones are done first if the glass gives way. These gaps go
 below the safe limit on purpose: use a spare block and stop if it cracks. If no patch is clean, lower the power and try again.

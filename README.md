@@ -22,13 +22,14 @@ every dot before it lets you save.
 - All objects are laid as one: every gap also holds where they touch, and what stands behind can be faded
 - **Save** and **Load** keep the whole crystal as a project file. Undo takes back every step
 - Cuts out the subject, reads how deep it is, and picks spacing and layers for you
-- Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, clothing and texture,
-  folds and edges, dark parts
+- Live controls named after what they do: dot count, contrast, detail, light and shadow, and under **Advanced settings** skin thickness, sharpness,
+  clothing and texture, folds and edges, brightness, dark parts, bright parts
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
 - Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
-- Safe limits for older green lasers and newer UV ones. You can turn them off for a whiter, denser crystal; the app then warns you
+- Limits for newer UV lasers and older green ones, set at the closest dots people report as working, for the finest detail. You can turn them off; the app then warns you
+- Opens the shadows of the picture, evens its light and sharpens fine lines before it lays the dots
 - Saves PLY (xTool Studio), STL dots (ComMarker, SeaCAD), DXF dots (older machines) or XYZ, each with a setup sheet
 - Runs on your own computer. Your pictures stay there
 
@@ -123,8 +124,8 @@ Do not resize the dots in the laser software. [The full guide](docs/ENGRAVE.md) 
 
 | Laser | Safe gap across | Along the beam | Rests on |
 |---|---|---|---|
-| Older: green, 532 nm | 0.09 mm | 0.27 mm | one laboratory study |
-| Newer: UV, 355 nm | 0.07 mm | 0.14 mm | what makers and users report |
+| Newer: UV, 355 nm | 0.05 mm | 0.06 mm | the closest that makers and users report as working |
+| Older: green, 532 nm | 0.07 mm | 0.14 mm | the same, for green lasers |
 
 [Sources](docs/RESEARCH.md#older-and-newer-lasers). The files have not been tried on a
 real machine by the developer yet. Reports are welcome in the [issues](https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/issues).

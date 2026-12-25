@@ -23,7 +23,8 @@ DEPTH = ("Jens-Duttke/Depth-Anything-3-MONO-ONNX", "da-v3-mono-large_fp16_opset2
          "17ee0593a09b26b69e0922f1e794fa32b025349e")
 MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
 FORMATS = ["JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF"]      # nothing that starts another program (EPS runs Ghostscript)
-GRID = 1024                 # finer than the dots: 0.1 mm on a 100 mm crystal
+GRID = 1024                 # finer than the dots: 0.05 mm on a 50 mm crystal; twice as fine shows nothing more
+EVEN = 0.46                 # the average light a picture is brought to
 _sessions: dict = {}
 _lock = threading.Lock()    # one model run at a time: they share the graphics card
 IDLE = 120                  # seconds without work before the graphics card is given back
@@ -320,11 +321,24 @@ def relief(img: Image.Image, mask: np.ndarray, detail: float = 0.35) -> dict:
 
 
 def tone(lum: np.ndarray, m: np.ndarray) -> np.ndarray:
-    """The picture's light made ready for dots: full range used, and small contrasts (eyes, hair) lifted."""
-    lo, hi = np.percentile(lum[m], 1), np.percentile(lum[m], 99)
-    a = np.clip((lum - lo) / max(hi - lo, 0.08), 0, 1)
-    local = a - blur_in(a, m, GRID / 40)
-    return np.clip(a + 0.45 * local, 0, 1) * m
+    """The picture's light made ready for dots, which have far fewer steps of light than a screen: the full range is used, the big shadows of
+    a dark picture are opened up, and the small light and dark in them (eyes, hair, stitches) grows along with them."""
+    lo, hi = np.percentile(lum[m], 0.5), np.percentile(lum[m], 99.7)
+    a = np.clip((lum - lo) / max(hi - lo, 0.08), 0, 1) * m
+    # the big light and dark, with its edges kept, so that no bright seam appears around dark things (a guided filter)
+    r = GRID / 28
+    mean = blur_in(a, m, r)
+    spread = np.maximum(blur_in(a * a, m, r) - mean * mean, 0)
+    keep = spread / (spread + 0.012)
+    big = np.clip(blur_in(keep, m, r) * a + blur_in(mean * (1 - keep), m, r), 0, 1)
+    # one power for the whole picture, so that its average comes near EVEN; a light one is hardly touched
+    v, k = big[m], 1.0
+    for _ in range(12):
+        k *= 1 + 0.72 * (np.log(EVEN) / np.log(np.clip((v ** k).mean(), 1e-3, 0.99)) - 1)
+        k = float(np.clip(k, 0.38, 1.15))
+    opened = big ** k
+    grown = np.minimum(3.2, (opened + 0.02) / (big + 0.02)) ** 0.75
+    return np.clip(opened + 1.6 * grown * (a - big), 0, 1) * m
 
 
 def subject_box(m: np.ndarray) -> list[float]:

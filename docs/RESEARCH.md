@@ -45,8 +45,7 @@ pairs closer than the limit**. The dots have to be laid again for each size. Som
 | Too much energy in one place | yellowing, cracks, shattering; widen the spacing | [xTool](https://support.xtool.com/article/4197) |
 | Finding the limit of a machine | engrave a small test piece first | [xTool](https://www.xtool.com/blogs/how-to/how-to-3d-laser-engrave-crystal-bubblegram) |
 
-**Uncertain:** sources disagree on layer distance (the manual goes down to 0.15 mm, the paper stops at 0.27 mm). For green lasers the
-app uses the paper's stricter value.
+**Uncertain:** sources disagree on layer distance (the manual goes down to 0.15 mm, the paper stops at 0.27 mm).
 
 ## Older and newer lasers
 Read 2026-12-24. Older crystal machines use a green laser (532 nm). Newer desktop ones use an ultraviolet laser (355 nm), such as the
@@ -62,17 +61,72 @@ xTool F2 Ultra UV and the ComMarker Omni X. Their dots are smaller, so they are 
 | Patent: dots of 0.035 mm split the glass between them below | 0.07 mm | | [US 6,333,486](https://patents.google.com/patent/US6333486B1/en) |
 | Creality Falcon T1, WeCreat | no safe spacing given | | [Creality](https://wiki.creality.com/en/laser-engraver/falcon-t1/guide-to-parameter-optimization-of-uv-internal-engraving), [WeCreat](https://wecreat.com/blogs/how-to-tutorials/how-to-engrave-glass-and-crystal-with-uv-laser-engraver) |
 
-| Safe limit in the app | Across | Along the beam | To the glass | Rests on |
-|---|---|---|---|---|
-| Older, green | 0.09 mm | 0.27 mm | 4 mm | the laboratory paper above |
-| Newer, UV | 0.07 mm | 0.14 mm | 3 mm | the reports in this table |
+The first limits of the app were the careful ones: UV 0.07 / 0.14 mm, green 0.09 / 0.27 mm. The next section says why they moved.
 
-- **No laboratory test of UV spacing was found.** 0.07 mm is the widest of the usual values, so the careful one. 0.14 mm is this app's own
-  choice: twice the gap across, because a dot is longer along the beam. It is wider than what UV users run.
+- **No laboratory test of UV spacing was found.**
 - 3 mm to the glass is Photo2Crystal's figure. xTool asks for [1 - 2 mm on irregular glass](https://support.xtool.com/article/2713).
 - xTool's own tool starts at 0.03 mm and lets the user go [from 0.02 to 2](https://support.xtool.com/article/3007). A default is not a
   safe limit: xTool also says that [too small a point spacing cracks and yellows crystal](https://support.xtool.com/article/4197).
 - So the limit is known per **kind** of laser, not per model of printer. Power, lens and glass move it. The test crystal finds it for one machine.
+
+## The closest dots that work
+Read and measured 2026-12-25. The question: which spacing gives the finest, ghost-like detail just before the glass fails?
+
+**Answer: about 0.05 mm across for UV lasers and 0.07 mm for green ones.** Closer than that, reports turn from "crisp" to "burnt", "washed out" and "cracks".
+
+| UV laser (355 nm) | Across | Along the beam | What happened | Source |
+|---|---|---|---|---|
+| ComMarker, official guide, 6 W and 12 W | 0.06 | 0.06 | recommended | [ComMarker](https://blog.commarker.com/archives/55343) |
+| Cockpit3D's maker, start values for UV | 0.06 | 0.06 | "safe and reliable" from 0.06 to 0.066 | [start values](https://3dcrystal.com/blog/post/how-can-uv-laser-owners-create-high-detail-3d-crystal-engravings-with-texture-using-cockpit3d), [margins](https://3dcrystal.com/blog/post/how-safety-margins-engraving-depth-and-heat-affect-subsurface-laser-engraving) |
+| Reviewer, xTool F2 Ultra UV | 0.05 | 0.03 | crisp, at 60 % power | [TechnicalTrendy](https://www.technicaltrendy.com/xtool-f2-ultra-uv-laser-engraver-review/) |
+| One photo at 0.03, 0.04, 0.05, 0.06, same machine | 0.06 | 0.04 | 0.06 best; 0.03 "washed out, too detailed, and a bit burnt" | [L3D Accessories](https://www.l3daccessories.com/blogs/learn/crystal-inner-engraving-xtool-f2-ultra-uv) |
+| Reviewer, same machine | 0.07 | 0.07 | 0.04 too bright, with streaks | [FauxHammer](https://www.fauxhammer.com/tutorials/cockpit-3d-how-to-make-and-sell-professional-3d-crystal-portraits-from-photos/) |
+| Maker of a converter | 0.05 at least | 0.10 at least | below about 0.045 usually too much; its breaks are 0.05 - 0.1 mm in size | [Photo2Crystal](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) |
+
+| Green laser (532 nm) | Across | Along the beam | What happened | Source |
+|---|---|---|---|---|
+| Cockpit3D's maker, start values for green | 0.07 | 0.14 | recommended; its "HD" formula is 0.07 too, and 0.08 / 0.20 is the usual one | [start values](https://3dcrystal.com/blog/post/how-can-uv-laser-owners-create-high-detail-3d-crystal-engravings-with-texture-using-cockpit3d), [HD](https://3dcrystal.com/blog/post/cracking-the-code-how-we-create-hd-3d-crystals) |
+| Maker of a converter | 0.08 at least | 0.15 - 0.45 | | [Photo2Crystal](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) |
+| Patent, dots of 0.035 mm | 0.07 | | closer, the glass between two dots splits | [US 6,333,486](https://patents.google.com/patent/US6333486B1/en) |
+| Laboratory, BK7 | 0.09 | 0.27 | closer, cracks join | [paper](https://arxiv.org/abs/2512.20506) |
+
+| Limit in the app | Before | Now |
+|---|---|---|
+| Newer, UV: across / along the beam / to the glass | 0.07 / 0.14 / 3 mm | **0.05 / 0.06 / 3 mm** |
+| Older, green | 0.09 / 0.27 / 4 mm | **0.07 / 0.14 / 4 mm** |
+| Size of a dot on screen | 0.075 mm | UV 0.03 mm, green 0.04 mm |
+
+- Dots stand on layers 0.04 mm apart, so the real step along the beam is the next whole layer: 0.08 mm for UV and 0.16 mm for green.
+- **How sure:** the green values are the start values of a company that makes these crystals. For UV, 0.06 is well supported, and 0.05 rests on one review that liked it
+  and one converter's lowest value. The laboratory's green limit is wider than ours. Nobody published where a given machine fails. The test crystal does that.
+- Dot counts agree: shops sell 600,000 to 2.7 million dots a crystal ([DTO Crystals](https://dtocrystals.com/guides/xtool-f2-ultra-crystal-settings),
+  [Cockpit3D](https://3dcrystal.com/blog/post/complete-workflow-guide-to-using-cockpit-3d-for-subsurface-laser-engraving), [IntoCrystal](https://www.intocrystal.com/)).
+
+### What a clean preview shows
+A 3D photo made on Atomm with its strongest settings was measured dot by dot (1,279,624 dots, 32 x 56 x 20 mm).
+- Its dots stand on a 0.02 mm grid. **97 % have another dot nearer than 0.05 / 0.06 mm**, 87 % nearer than 0.03 / 0.04 mm. Thinned to 0.05 / 0.06 mm, 283,000 are left.
+- Each dot carries a grey value, and there are also more dots where it is light. A web page can draw the grey; a laser makes every dot the same.
+  Drawn that way, the light parts are solid white. So the preview is a picture of the model, not of the finished crystal.
+- What does carry over is how the picture was prepared: shadows opened (average light 30 before, 82 to 97 after, of 255), light evened, fine lines sharpened. The app
+  now does that by itself (`tone` in `atoms/pictures.py`), with Detail, Sharpness, Brightness, Dark parts and Bright parts to adjust it.
+
+## How many layers
+Measured 2026-12-25 at the new UV spacing. Likeness: how well the dots, blurred as an eye does (0.1 mm), match the light that was wanted (R²).
+
+| Layers | Figure 56 mm: front / turned 25° | Dots | Portrait 44 mm: front / turned 25° |
+|---|---|---|---|
+| 1 | 0.747 / 0.796 | 104,974 | 0.839 / 0.880 |
+| **2** | 0.766 / 0.816 | 199,623 | 0.837 / 0.911 |
+| 3 | 0.776 / 0.821 | 279,469 | 0.849 / 0.903 |
+| 4 | 0.781 / 0.815 | 357,120 | 0.856 / 0.905 |
+| 6 | 0.786 / 0.815 | 513,709 | 0.860 / 0.893 |
+
+- **Everything starts at 2 layers.** One looks grainy. The step to 2 is the largest gain when the crystal is turned. More layers add dots, time and white, but hardly any likeness.
+- Shops use 8 layers for a very bright look ([Cockpit3D's maker](https://3dcrystal.com/blog/post/cracking-the-code-how-we-create-hd-3d-crystals)). **Skin thickness** goes to 10.
+- **Order of the dots.** Light shows the first dots of an order. With several layers, an order that is even in space looks sandy from the front. A relief now uses one that is
+  even as seen from the front (`order.js`): smoother skin and sky with the same number of dots, and no dot moves.
+
+**Uncertain:** judged on a screen and by numbers, not on a crystal.
 
 ## How very white crystals are made
 Read 2026-12-24. White is many dots seen on top of each other. Nothing colours the glass.
@@ -114,9 +168,8 @@ the skin was 1.6 mm deep, twice theirs. On a man 50 mm tall that filled the arms
 
 - One layer is sharp but grainy: the safe gap leaves too few dots. Five wash out eyes, collar and seams.
 - 2 and 3 are close by the numbers. By eye, 2 keeps the face crisper and the arms hollow, so **full 3D starts at 2**.
-- A photo relief is seen from the front, and up to 3 layers stay crisp from an angle: **it starts at 3**, the low end of the operators' range.
-- The number of layers never changes the gaps, so every setting from 1 to 8 is equally safe. More layers mean more dots and more time.
-- The gaps themselves were right: 0.099 mm across for a green laser (operators use 0.1), 0.077 mm for UV (users run 0.06 - 0.07).
+- A photo relief started at 3 then. With the closer dots of the next day it starts at 2: see [How many layers](#how-many-layers).
+- The number of layers never changes the gaps, so every setting is equally safe. More layers mean more dots and more time.
 
 **Uncertain:** one figure, judged on a screen. The likeness counts dots as equally bright from every side. A real crystal decides.
 
@@ -135,7 +188,7 @@ What the app does for the printer's sake, and why:
   [streaks](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) are reported. The layers are far thinner than the gap along the beam, so the look does not change.
 - **Deepest dots first**, ["so old points don't block the laser"](https://bathsheba.com/crystal/process/). In a layer, short rows back and forth.
 - **Millimetres, three decimals, real size, true places in the glass.** The program corrects once for the glass (refractive index); the file must not do it too.
-- **Under 30 MB where possible.** Reported limits differ: 30 MB (the student), [100 MB](https://support.xtool.com/article/2708) (xTool), 150 MB (a user). Past 30 MB the app says so.
+- **Under 100 MB.** Reported limits differ: 30 MB (the student), [100 MB](https://support.xtool.com/article/2708) (xTool), 150 MB (a user). Past 100 MB the app says so.
 - **Time.** The one measured speed is about 875 dots a second on an xTool F2 Ultra UV (158,000 in 3 minutes, 630,000 in 12, the student project above). Older machines:
   about 1,000 a second (Paul Bourke). The setup sheet uses the first number and calls it an estimate.
 - The app cannot set power, dot time or frequency: none of these files has a place for them. They are set in the laser program.

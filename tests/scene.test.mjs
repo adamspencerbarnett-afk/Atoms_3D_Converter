@@ -86,7 +86,7 @@ test('pulled too far, an object stops at the clear distance to the glass or at t
   const s = safeRoom(BLOCK, MACHINE);
   for (const [axis, pin] of [[0, [-1, 0, 0]], [1, [0, 1, 0]], [null, [-1, -1, 0]], [null, [1, 1, 0]]]) {
     const r = pulled(round, { ...FULL, size: 26 }, [0, 0, 0], axis, 5, pin, s, MACHINE), room = roomOf(round, r.s, MACHINE), k = pin[0] ? 0 : 1, side = pin[k] < 0 ? r.at[k] + room.max[k] : -(r.at[k] + room.min[k]);
-    assert.ok(r.held && inside(room, r.at, s) && Math.abs(side - 21) < 0.1, `${axis} ${pin}: ${side}`);
+    assert.ok(r.held && inside(room, r.at, s) && Math.abs(side - (BLOCK[0] / 2 - MACHINE.wall)) < 0.1, `${axis} ${pin}: ${side}`);
   }
   assert.equal(pulled(round, FULL, [0, 0, 0], 0, 0.1, [-1, 0, 0], s, MACHINE).s.width, RANGE.width[0]);
   assert.equal(pulled(round, FULL, [0, 0, 0], null, 0.01, [-1, -1, 0], s, MACHINE).s.size, RANGE.size);

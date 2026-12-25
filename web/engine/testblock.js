@@ -6,7 +6,7 @@ import { layDots } from './dots.js';
 import { machineDots } from './files.js';
 import { safeFor, PLANE } from './auto.js';
 
-export const GAPS = { green: [0.07, 0.08, 0.09, 0.1, 0.12, 0.14], uv: [0.04, 0.05, 0.06, 0.07, 0.08, 0.1] };
+export const GAPS = { green: [0.05, 0.06, 0.07, 0.08, 0.1, 0.12], uv: [0.03, 0.04, 0.05, 0.06, 0.07, 0.08] };
 
 export function testBlock(machine) {
   const safe = safeFor(machine), gaps = GAPS[machine.type] ?? GAPS.green, side = 6, pitch = 10, ratio = safe.limitZ / safe.limitXY, runs = [], patches = [], block = [80, 50, 50];

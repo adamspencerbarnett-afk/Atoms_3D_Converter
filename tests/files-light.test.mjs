@@ -71,8 +71,8 @@ test('fading the back of a full 3D shape thins only what the front hides', () =>
 });
 test('density stays between 0 and about 1 for any setting', () => {
   for (const brightness of [-1, 0, 1]) for (const contrast of [-2, 0, 3]) for (const sculpt of [0, 1, 2]) for (const dots of [0, 0.5, DOTS.most]) for (const more of [-1, 0, 1]) {
-    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
-    for (const lum of [0, 0.5, 1]) for (const mark of [-1, 0, 1]) { const d = density(lum, 0, 0, 1, u, 0, mark, mark); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
+    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, bright: more, detail: 1 + more, sharp: 2, texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
+    for (const lum of [0, 0.5, 1]) for (const mark of [-1, 0, 1]) { const d = density(lum, 0, 0, 1, u, 0, mark, mark, mark); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
   }
 });
 test('contrast and light and shadow keep working all along their range', () => {
@@ -89,6 +89,12 @@ test('dark parts: more dots there, hardly any change in light parts', () => {
   assert.ok(at(0.1, 1) > 2 * at(0.1, 0) && at(0.3, -1) < at(0.3, 0));
   assert.ok(Math.abs(at(0.9, 1) / at(0.9, 0) - 1) < 0.02);
 });
+test('bright parts: shading in light skin without touching the dark, and white never turns into one flat patch', () => {
+  const at = (lum, bright, contrast = 0) => density(lum, 0, 0, 1, toneUniforms({ brightness: 0, contrast, sculpt: 0, light: [0, 0], bright }));
+  assert.ok(at(0.9, -1) < 0.8 * at(0.9, 0) && at(0.9, 1) > 1.05 * at(0.9, 0));
+  assert.ok(Math.abs(at(0.1, 1) / at(0.1, 0) - 1) < 0.05);
+  for (const contrast of [0, 0.4, 1]) assert.ok(at(1, 0, contrast) - at(0.85, 0, contrast) > 0.02, `contrast ${contrast}: light skin keeps its steps`);
+});
 test('texture follows the picture, folds follow the shape, and the dots carry both', () => {
   const G = 512, flat = bump(G);                               // a plain light body with a dark stripe in the picture and a ridge in the shape
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) if (flat.mask[j * G + i]) {
@@ -96,7 +102,7 @@ test('texture follows the picture, folds follow the shape, and the dots carry bo
     flat.height[j * G + i] = 30000 + (Math.abs(i - 330) < 5 ? 3000 : 0);
   }
   addMarks(flat);
-  const mark = (i, k) => flat.mark[((G / 2) * G + i) * 2 + k];
+  const mark = (i, k) => flat.mark[((G / 2) * G + i) * 3 + k];
   assert.ok(mark(180, 0) < -60 && Math.abs(mark(256, 0)) < 6 && mark(172, 0) > 10, 'the stripe is darker than its sides, which stand out');
   assert.ok(mark(330, 1) > 60 && Math.abs(mark(256, 1)) < 6 && mark(322, 1) < -10, 'the ridge stands out');
   assert.equal(flat.mark[0], 0);
@@ -104,17 +110,20 @@ test('texture follows the picture, folds follow the shape, and the dots carry bo
   const count = (set, x) => Array.from(shown(dots, { ...tone, sculpt: 0, ...set })).filter(near(x)).length;
   assert.ok(count({ texture: 1.5 }, px(180)) < 0.8 * count({}, px(180)));
   assert.ok(count({ folds: 1.5 }, px(330)) > 1.2 * count({}, px(330)));
+  assert.ok(mark(176, 2) < -30 && mark(175, 2) > 30 && mark(180, 2) === 0 && mark(172, 2) === 0, 'sharpness sees only the rim of the stripe');
+  assert.ok(count({ sharp: 1.5 }, px(180)) < 0.9 * count({}, px(180)));
+  assert.equal(count({ sharp: 1.5, texture: 1, folds: 1, detail: 0 }, px(180)), count({}, px(180)), 'detail at 0 takes all three out');
   assert.equal(count({ texture: 1.5, folds: 1.5 }, 0), count({}, 0), 'nothing changes where there is nothing');
 });
 test('folds on a full 3D shape: a bump stands out, a dent lies back, a plain ball has neither', () => {
   const plain = addMarks(ball(0.5, 120)), P = plain.position, bent = ball(0.5, 120);
   let most = 0;                                               // not at the poles, where this ball's mesh is pinched
-  for (let i = 0; i < plain.light.length; i++) if (Math.abs(P[i * 3 + 1]) < 0.4) most = Math.max(most, Math.abs(plain.mark[i * 2 + 1]));
+  for (let i = 0; i < plain.light.length; i++) if (Math.abs(P[i * 3 + 1]) < 0.4) most = Math.max(most, Math.abs(plain.mark[i * 3 + 1]));
   assert.ok(most < 25, `plain ball ${most}`);
   const push = (x, y, z) => { const d = (a) => Math.hypot(x - a * 0.5, y, z); return 1 + (d(1) < 0.03 ? 0.03 : d(-1) < 0.03 ? -0.03 : 0); };
   for (let i = 0; i < P.length; i += 3) { const k = push(P[i], P[i + 1], P[i + 2]); for (let a = 0; a < 3; a++) bent.position[i + a] *= k; }
   addMarks(bent);
-  const at = (x) => { let best = 0, far = 9; for (let i = 0; i < P.length; i += 3) { const d = Math.hypot(P[i] - x, P[i + 1], P[i + 2]); if (d < far) { far = d; best = i / 3; } } return bent.mark[best * 2 + 1]; };
+  const at = (x) => { let best = 0, far = 9; for (let i = 0; i < P.length; i += 3) { const d = Math.hypot(P[i] - x, P[i + 1], P[i + 2]); if (d < far) { far = d; best = i / 3; } } return bent.mark[best * 3 + 1]; };
   assert.ok(at(0.5) > 60 && at(-0.5) < -60, `${at(0.5)}, ${at(-0.5)}`);
 });
 test('the shape file reader refuses other files', () => { assert.throws(() => parseShape(new ArrayBuffer(64)), /not a shape/); });

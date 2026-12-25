@@ -11,13 +11,13 @@ One screen. The crystal fills it; controls sit around it.
 2. **Look.** The dots glow inside a glass block that can be turned.
 3. **Say how big the glass is.** It starts at 50 x 50 x 50 mm; click a number and type.
 4. **Add more objects** with **+**, then move, resize, stretch and turn each by its box (section 10).
-5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
-   Clothing and texture, Folds and edges, Dark parts, Fade the back. Each says in a few words what it does.
+5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Detail, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
+   Sharpness, Clothing and texture, Folds and edges, Brightness, Dark parts, Bright parts, Fade the back. Each says in a few words what it does.
    **Erase** and **Add dots** change single places of the figure by hand.
 6. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet. **Save** and **Load** keep the crystal
    itself as a project.
 
-Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, clear distance to the glass, the test crystal,
+Behind a "Machine" button, set once: newer UV or older green laser, smallest gap across and along the beam, clear distance to the glass, the test crystal,
 and Load and Save for these numbers. What the crystal is, is said on the main screen only: a work area, a zero point and a position of the crystal in the
 machine were taken out, because they could contradict it. The crystal always lies on its back and zero is its middle; the setup sheet says so.
 
@@ -43,7 +43,7 @@ machine were taken out, because they could contradict it. The crystal always lie
  │ box.js      an object's box          │              │ views.py     front, side, back    │
  │ engine/     no page, no server:      │  shape       │ solid.py     full 3D (ComfyUI)    │
  │   shape.js  grid or mesh -> mm       │              │                                  │
- │   marks.js  texture, folds           │              └──────────────────────────────────┘
+ │   marks.js  sharp, texture, folds    │              └──────────────────────────────────┘
  │   auto.js   size -> gaps, layers     │
  │   dots.js   surface -> safe dots     │
  │   tone.js   light -> which dots show │
@@ -121,17 +121,16 @@ correct a side. The relief of the front appears first; full 3D follows from all 
   without strokes.
 
 ### Automatic spacing (`auto.js`)
-- Safe limits (`SAFE`), across / along the beam / to the glass: older green laser 0.09 / 0.27 / 4 mm, newer UV laser 0.07 / 0.14 / 3 mm
-  (sources: RESEARCH.md). With "Keep the safe limits" on, no setting goes below them. Off, the user's closer gaps are used and
+- Safe limits (`SAFE`), across / along the beam / to the glass: newer UV laser 0.05 / 0.06 / 3 mm, older green laser 0.07 / 0.14 / 4 mm: the closest that
+  makers and users report as working ([RESEARCH.md](RESEARCH.md#the-closest-dots-that-work)). With "Keep the safe limits" on, no setting goes below them. Off, the user's closer gaps are used and
   still checked, and the page, the save window, the setup sheet and the file name all say that the file is past the safe limits.
-- Gap across = smallest gap + 10 % (0.09 -> 0.10 mm, the operators' usual value); along the beam the same way
-  (0.27 -> 0.30 mm).
+- Gap = smallest gap + 2 % (`SPARE`). It is the least between two dots; the usual one is about a third wider. A dot is put on whole thousandths of a
+  millimetre across the beam before its gap is checked, so the numbers in the file keep the gap too.
 - Small model: gaps stay at that value, so there are simply fewer dots. Below about 25 mm the app says that fine
   features (eyes, letters) will be lost.
 - Large model: the dot count grows with the area. When it passes the budget (`budgetFor`, more with a higher Dot count), the
   gaps widen. Gaps are never made smaller to gain brightness; a larger share of the dots is lit instead.
-- The skin is hollow: `LAYERS`, 3 layers for a relief, 2 for full 3D (why: [RESEARCH.md](RESEARCH.md#skin-or-solid-where-the-dots-belong)). A layer is about
-  0.32 mm deep with a green laser. In a standing crystal the beam runs along the front, so more and closer shells fill the same depth.
+- The skin is hollow: `LAYERS`, 2 layers (why: [RESEARCH.md](RESEARCH.md#how-many-layers)). A layer is about 0.1 mm deep with a UV laser, 0.2 mm with a green one. In a standing crystal the beam runs along the front, so more and closer shells fill the same depth.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
 - The crystal stands on a light base, as it will on a shelf. Its colour and strength are view only. There is one view, as in the glass, with exactly the dots
@@ -150,19 +149,28 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 | Knob | What it does | How |
 |---|---|---|
 | **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
+| **Detail** | eyes, hair, cloth and edges stand out | one knob for Sharpness, Clothing and texture, and Folds and edges together |
 | **Contrast** | light and dark parts further apart, -200 to 300 | the slope of the tone curve. Past 200 contours get clearer still, and the lightest parts lose their fine marks |
 | **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
-| **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 8, from the surface in. The gaps stay, so every number is safe |
+| **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 10, from the surface in. The gaps stay, so every number is safe |
+| **Sharpness** | single hairs, lashes, stitches | the same as Clothing and texture, for the finest lines only |
 | **Clothing and texture** | patterns, seams, hair, eyes | is this spot lighter or darker than what is around it **in the picture** |
 | **Folds and edges** | creases, collars, fingers | is this spot higher or lower than what is around it **in the shape** |
+| **Brightness** | more or fewer dots everywhere | moves the middle of the curve; its start value comes from the picture |
 | **Dark parts** | black hair and cloth fill up, or stay clear | moves only the dark end of the curve |
+| **Bright parts** | more shading in light skin and white cloth, or whiter | moves only the light end of the curve |
 
-- The old Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
-- Texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
+- Start values: a relief starts at contrast 40 and light 40, because its picture already holds light and shadow; full 3D at 100 and 100 (`START`, `LOOK` in app.js).
+- The curve bends softly towards white (`SOFT` in tone.js), so light skin keeps its shape instead of filling up.
+- The first Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
+- Sharpness, texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
 - A green mark under each slider is its default. A changed setting gets an arrow back to it, and "Reset all to defaults" brings back everything, the safe limits too.
 - Whatever takes longer than a blink shows a bar with what is being done and how far it is.
 - Red is only on Dot count, because it is the only slider that can go past the safe limits. Under Machine, a gap below them turns red.
-- The white "ghost" look is Dot count past the red line. It is a look past the safe limits, so the page, the setup sheet and the file name say so.
+- The fine "ghost" look comes from small dots, close together, on a picture whose shadows were opened first (`tone` in pictures.py). A solid white look is
+  Dot count past the red line: past the safe limits, so the page, the setup sheet and the file name say so.
+- On screen a dot has the size of a real one (`SPOT`: UV 0.03 mm, green 0.04 mm). It was 0.075 mm at first, which hid the fine lines.
+- The dots of a relief are put in an order that looks even from the front, however many of them show (`order.js`). It changes which dots go first, never a place.
 - Dot count stops filling the shadows early: a figure with every dot lit is a flat white shape with no face.
 
 ## 6. Look
@@ -179,8 +187,8 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | 3 | Does the finished page do it? | real browser, screenshots, exported files checked | 0 pairs too close in every file type |
 
 ## 8. Risks
-- **The green limit is from one laboratory glass and laser, the UV limit from what makers and users report.** Another machine or pulse
-  energy can need more. The Machine page writes a test crystal (six patches) to find the machine's own limit.
+- **The limits are near the edge on purpose**: the closest dots that makers and users report as working, not a laboratory's safe distance. Another machine,
+  glass or pulse energy can need more. The Machine page writes a test crystal (six patches) to find the machine's own limit.
 - Spacing is one cause of cracks. Pulse energy, bubbles, heat and handling are the operator's; the setup sheet names them.
 - The file is only as safe as the laser software leaves it: scaling, turning or correcting for the glass twice breaks the
   gaps. The sheet gives the outside measures of the dots so that a change is noticed.

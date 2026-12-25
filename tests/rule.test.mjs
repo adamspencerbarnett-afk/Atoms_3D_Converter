@@ -18,14 +18,14 @@ test('the checker agrees with comparing every pair, also on bad sets and both be
 });
 test('scaling a finished cloud is what breaks the rule; laying it again does not', () => {
   const { dots } = make(bump(), { size: 40 });
-  assert.ok(checkDots(dots.xyz.map((v) => v * 0.6), limits(MACHINE)).tooClose > 10000);
+  assert.ok(checkDots(dots.xyz.map((v) => v * 0.5), limits(MACHINE)).tooClose > 10000, 'the same dots, squeezed');
   assert.equal(checkDots(make(bump(), { size: 24 }).dots.xyz, limits(MACHINE)).tooClose, 0);
 });
 test('long cracks side by side: a pair the old ellipsoid rule let through is refused', () => {
-  const pair = Float32Array.from([0, 0, 0, 0.07, 0, 0.2]);
+  const pair = Float32Array.from([0, 0, 0, 0.78 * MACHINE.limitXY, 0, 0.74 * MACHINE.limitZ]);
   assert.equal(checkDots(pair, limits(MACHINE)).tooClose, 1);
-  assert.equal(checkDots(Float32Array.from([0, 0, 0, 0.091, 0, 0]), limits(MACHINE)).tooClose, 0);
-  assert.equal(checkDots(Float32Array.from([0, 0, 0, 0, 0, 0.271]), limits(MACHINE)).tooClose, 0);
+  assert.equal(checkDots(Float32Array.from([0, 0, 0, 1.01 * MACHINE.limitXY, 0, 0]), limits(MACHINE)).tooClose, 0);
+  assert.equal(checkDots(Float32Array.from([0, 0, 0, 0, 0, 1.01 * MACHINE.limitZ]), limits(MACHINE)).tooClose, 0);
 });
 test('the first dots of a set are spread evenly, not in clumps', () => {
   const flat = { position: new Float32Array([-10, -10, 0, 10, -10, 0, 10, 10, 0, -10, 10, 0]), index: new Uint32Array([0, 1, 2, 0, 2, 3]), normal: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), lum: new Float32Array(4).fill(1) };

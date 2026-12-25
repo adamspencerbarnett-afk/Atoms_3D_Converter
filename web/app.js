@@ -5,7 +5,7 @@ import { Stage } from './stage.js';
 import { lightControls } from './light.js';
 import { Brush, from as strokesFrom } from './brush.js';
 import { Box } from './box.js';
-import { MACHINE, SAFE, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
+import { MACHINE, SAFE, BEFORE, SPOT, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
 import { loadShape } from './engine/shape.js';
 import { safeRoom, roomOf, seat, largestIn, dims, pulled, freeSpot, RANGE } from './engine/scene.js';
 import { pack, unpack } from './project.js';
@@ -31,9 +31,11 @@ if (!SITE) holdOn();
 
 
 const $ = (id) => document.getElementById(id);
-// `at`: its middle, mm from the middle of the crystal. `layers`: null = the usual skin for this kind of shape. `brightness` evens out dark and light pictures; it is set once, from the
-// picture, and has no control of its own.
-const START = { size: 40, depth: 0.38, width: 1, deep: 1, turn: 0, at: [0, 0, 0], dots: DOTS.start, contrast: 1, sculpt: 1, light: [-0.4, 0.5], layers: null, texture: 0.5, folds: 0.5, dark: 0, brightness: 0, rear: false };
+// `at`: its middle, mm from the middle of the crystal. `layers`: null = the usual skin for this kind of shape. `brightness` starts at what evens
+// out the picture.
+const START = { size: 40, depth: 0.38, width: 1, deep: 1, turn: 0, at: [0, 0, 0], dots: DOTS.start, contrast: 0.4, detail: 1, sculpt: 0.4, light: [-0.4, 0.5], layers: null, sharp: 1, texture: 0.6, folds: 0.5, brightness: 0, dark: 0, bright: 0, rear: false };
+// A relief shows its picture, so the lamp only helps: a strong one blackens the eyes. A full figure is a sculpture: the lamp makes its shape.
+const LOOK = { relief: { contrast: START.contrast, sculpt: START.sculpt }, solid: { contrast: 1, sculpt: 1 } };
 const MOST = 12;                                              // objects in one crystal
 const same = (s) => ({ ...s, light: [...s.light], at: [...s.at] });      // a copy of settings
 let ids = 0, keys = 0;
@@ -131,8 +133,8 @@ const stands = (o) => { const r = room(o); return { min: r.min.map((v, k) => v +
 const wishOf = (o) => wishFor(o.set, kindOf(o), state.machine, o.plan?.need);
 const crystal = (list = ready()) => JSON.stringify([state.block, state.machine.wall, list.map((o) => [o.id, o.shape.key, wishOf(o), o.set.at])]);
 const tone = (o) => {
-  const { brightness, contrast, sculpt, light, texture, folds, dark, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
-  return { brightness, contrast, sculpt, light, texture, folds, dark, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
+  const { brightness, contrast, detail, sculpt, light, sharp, texture, folds, dark, bright, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
+  return { brightness, contrast, detail, sculpt, light, sharp, texture, folds, dark, bright, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
 };
 const tones = () => Object.fromEntries(ready().map((o) => [o.id, tone(o)]));
 let laidFor = null, layNo = 0, layDone = false;               // the crystal the dots on the stage answer; is it the final set?
@@ -265,7 +267,7 @@ function paintDots() {
   }
   const n = sure ? me.plan.layers : layersOf(me);
   $('o-layers').textContent = n === 1 ? '1 layer' : `${n} layers`;
-  $('n-layers').textContent = `${n === 1 ? 'Only the surface.' : !sure ? 'From the surface in.' : kindOf(me) === 'solid' ? `Parts under ${mm(2 * me.plan.skin)} mm thick fill up.` : `${me.plan.skin.toFixed(1)} mm deep.`} Fewer: sharper. More: whiter, softer. Always safe.`;
+  $('n-layers').textContent = `${n === 1 ? 'Only the surface.' : !sure ? 'From the surface in.' : kindOf(me) === 'solid' ? `Parts under ${mm(2 * me.plan.skin)} mm thick fill up.` : `${me.plan.skin.toFixed(1)} mm deep.`} Fewer: sharper. More: whiter, softer. The gaps stay.`;
 }
 
 // ------------------------------------------------------------------------------------------------ changes by hand
@@ -478,7 +480,7 @@ for (const [id, label, k] of SIDES_OF) {
 // ------------------------------------------------------------------------------------------------ the controls
 /** The sliders, and where each stands for given settings. The ball belongs to Light and shadow. */
 const DIALS = { size: (s) => Math.min(me.max, s.size), depth: (s) => s.depth, width: (s) => Math.log2(s.width), deep: (s) => Math.log2(s.deep), turn: (s) => s.turn, near: (s) => s.at[2], dots: (s) => s.dots, contrast: (s) => s.contrast,
-  sculpt: (s) => s.sculpt, layers: (s) => s.layers ?? LAYERS[kindOf(me)], texture: (s) => s.texture, folds: (s) => s.folds, dark: (s) => s.dark };
+  detail: (s) => s.detail, sculpt: (s) => s.sculpt, layers: (s) => s.layers ?? LAYERS[kindOf(me)], sharp: (s) => s.sharp, texture: (s) => s.texture, folds: (s) => s.folds, brightness: (s) => s.brightness, dark: (s) => s.dark, bright: (s) => s.bright };
 const moved = (k) => Math.abs(DIALS[k](me.set) - DIALS[k](me.start)) > (k === 'near' || k === 'size' ? 0.05 : 0.004) || (k === 'sculpt' && me.set.light.some((v, i) => Math.abs(v - me.start.light[i]) > 0.004));
 /** What a slider's value means for the settings. */
 const meant = (k, v) => (k === 'near' ? { at: [me.set.at[0], me.set.at[1], v] } : { [k]: v });
@@ -507,13 +509,12 @@ function paint() {
   const real = me.shape ? dims(me.shape, s) : [];
   for (const [k, i] of [['width', 0], ['deep', 2], ['depth', 2]]) $('o-' + k).textContent = me.shape ? `${mm(real[i])} mm` : '';
   $('hold').checked = !state.machine.free;
+  $('b-machine').textContent = `Machine: ${state.machine.type === 'uv' ? 'UV' : 'green'}`;
   $('n-hold').className = state.machine.free ? 'warn' : 'hint';
-  $('n-hold').textContent = state.machine.free ? 'Off. Dot count can go past the red line. For a spare piece only.' : 'Dots never come closer than is safe for your laser.';
+  $('n-hold').textContent = state.machine.free ? 'Off. Dot count can go past the red line. For a spare piece only.' : 'Dots never come closer than lasers like yours are known to manage.';
   paintDots();
-  for (const k of ['texture', 'folds']) $('o-' + k).textContent = Math.round(s[k] * 100);
-  $('o-dark').textContent = pct(s.dark);
-  $('o-contrast').textContent = pct(s.contrast);
-  $('o-sculpt').textContent = Math.round(s.sculpt * 100);
+  for (const k of ['detail', 'sculpt', 'sharp', 'texture', 'folds']) $('o-' + k).textContent = Math.round(s[k] * 100);
+  for (const k of ['contrast', 'brightness', 'dark', 'bright']) $('o-' + k).textContent = pct(s[k]);
   const round = kindOf(me) === 'solid', own = Boolean(me.source);      // an example or an opened object is a finished shape: nothing to build from
   $('f-depth').hidden = round;
   $('f-deep').hidden = !round;
@@ -550,7 +551,7 @@ function change(patch, { live = false } = {}) {
   if (settled()) { readings(); return Promise.resolve(); }    // moved and brought back, or only the light has changed
   return lay();
 }
-const LIVE = ['size', 'depth', 'contrast', 'sculpt', 'layers', 'texture', 'folds', 'dark', 'turn', 'near'];
+const LIVE = ['size', 'depth', 'contrast', 'detail', 'sculpt', 'layers', 'sharp', 'texture', 'folds', 'brightness', 'dark', 'bright', 'turn', 'near'];
 for (const id of LIVE) $(id).addEventListener('input', (e) => change(meant(id, +e.target.value), { live: true }));
 $('dots').addEventListener('input', (e) => change({ dots: state.machine.free ? +e.target.value : Math.min(DOTS.safe, e.target.value) }, { live: true }));
 for (const id of ['width', 'deep']) $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 && e.target.matches(':active') ? 1 : 2 ** e.target.value }, { live: true }));      // half to double, true in the middle, which a drag finds easily
@@ -582,7 +583,7 @@ const hold = (on) => setMachine(clean({ ...state.machine, free: !on }));
 $('hold').addEventListener('change', () => hold($('hold').checked));
 $('b-reset').addEventListener('click', () => {
   const m = state.machine, s = safeFor(m);
-  if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', m); }      // closer gaps typed under Machine are the user's own: they stay
+  if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', kept(m)); }      // closer gaps typed under Machine are the user's own: they stay
   Object.assign(me, { set: same(me.start), auto: state.objects.length === 1, want: usualSize(me) });
   change({});
   mark();
@@ -740,6 +741,11 @@ async function shapeOf(o, buffer) {
 /** The object is there: its dots, and one step of the history. */
 async function arrive(o, first) {
   if (first) { place(o); if (o === me) paint(); }
+  else {                                                      // a new shape of an object that is there already, thicker perhaps: near the glass it has to move
+    const home = String(o.set.at) === String(o.start.at);
+    fitIn(o);
+    if (home) o.start.at = [...o.set.at];
+  }
   tidy();
   await lay({ play: [o] });
   if (o === me && state.objects.length > 1) choose(o);
@@ -772,6 +778,7 @@ async function build(o, first = false, way) {
     if (!wanted() || !await shapeOf(o, buffer)) return;
     if (o.edits.length) { o.edits = []; paintTools(); toast('This is a new shape, so what you drew by hand is gone.', true); }
     if (first) { Object.assign(o.set, fromPicture(o.shape.facts)); o.start = same(o.set); }
+    dress(o);
     if (o.kind === 'solid') o.note = '';
     await arrive(o, first);
     if (first && wanted() && o.kind === 'relief' && (way === 'solid' || o.views.length > 1)) allRound(o, way !== 'relief');
@@ -789,6 +796,14 @@ async function build(o, first = false, way) {
 
 /** The start settings the picture itself asks for: how light it is, and how deep its subject is. */
 const fromPicture = ({ mean = 0.5, depth = START.depth } = {}) => ({ brightness: Math.max(-0.35, Math.min(0.4, (0.5 - mean) * 0.9)), depth: Math.min(RANGE.depth[1], Math.max(RANGE.depth[0], depth)) });
+
+/** The usual light for this kind of shape. What the user has changed stays. */
+function dress(o) {
+  for (const [k, v] of Object.entries({ ...LOOK[o.shape.kind], brightness: fromPicture(o.shape.facts).brightness })) {
+    if (Math.abs(o.set[k] - o.start[k]) < 0.004) o.set[k] = v;
+    o.start[k] = v;
+  }
+}
 
 /** Several views were found, or full 3D was asked for: the relief of the front is there at once, the full 3D shape follows by itself. go: false if a relief was asked for. */
 function allRound(o, go = true) {
@@ -946,8 +961,8 @@ async function prepare() {
     if (!r.safe) { $('s-check').textContent = c.count ? `Not saved: ${c.tooClose.toLocaleString('en')} pairs of dots are too close, or dots are too near the glass. Use a smaller size.` : 'No dots are lit. Raise Dot count.'; $('s-check').className = 'warn'; return; }
     const span = r.span.max.map((v, i) => (v - r.span.min[i]).toFixed(2)).join(' × '), skin = Math.max(...list.map((o) => (o.plan.layers > 1 ? o.plan.skin : 0)));
     const s = safeFor(m), count = c.count.toLocaleString('en'), risk = r.over.length && `Past the safe limits: ${r.risky ? `${r.risky.toLocaleString('en')} pairs of dots are closer than ${s.limitXY} mm across and ${s.limitZ} mm along the beam` : `the dots come within ${c.wall.toFixed(1)} mm of the glass (safe: ${s.wall} mm)`}. The crystal may crack or turn cloudy.`;
-    const mb = r.blob.size / 1e6, much = c.count / (r.block[0] * r.block[1] * r.block[2]) > 5 && 'Very many dots for this crystal: it may turn milky.', big = format === 'ply' && mb > 30 && `The file is ${Math.round(mb)} MB. Some users report that xTool Studio stops at 30 MB.`;
-    $('s-check').textContent = [risk ? `${risk} Use a spare piece and low power.` : `Checked: all ${count} dots keep the gaps set for your machine.`, much, big].filter(Boolean).join(' ');
+    const mb = r.blob.size / 1e6, much = c.count / (r.block[0] * r.block[1] * r.block[2]) > 5 && 'Very many dots for this crystal: it may turn milky.', big = format === 'ply' && mb > 100 && `The file is ${Math.round(mb)} MB. xTool advises at most 100 MB.`;
+    $('s-check').textContent = [risk ? `${risk} Use a spare piece and low power.` : `Checked: all ${count} dots keep the gaps set for your ${m.type === 'uv' ? 'UV' : 'green'} laser. Another laser? Change it under Machine first.`, much, big].filter(Boolean).join(' ');
     $('s-check').className = risk ? 'risk' : much || big ? 'warn' : '';
     $('s-sheet').textContent = [
       risk && `WARNING. ${risk} For a spare piece only.`,
@@ -997,7 +1012,7 @@ async function load(file) {
     let got = null;
     try { got = JSON.parse(await file.text()); } catch { /* something else */ }
     if (!SAFE[got?.laser?.type]) throw new Error('This file is neither a project nor laser settings of this app.');
-    setMachine(clean(got.laser));
+    setMachine(clean(later(got.laser)));
     showMachine();
     toast('The laser settings are loaded.', true);
   } catch (e) { busy(''); toast(e.message); }
@@ -1006,7 +1021,7 @@ async function load(file) {
 function tame(raw, base) {
   const s = same(base), num = (k, a, b) => { if (Number.isFinite(raw?.[k])) s[k] = Math.min(b, Math.max(a, raw[k])); };
   num('size', 0.1, CRYSTAL.most); num('depth', ...RANGE.depth); num('width', ...RANGE.width); num('deep', ...RANGE.deep); num('turn', -180, 180); num('dots', 0, state.machine.free ? DOTS.most : DOTS.safe);
-  num('contrast', -2, 3); num('sculpt', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('dark', -1, 1); num('brightness', -1, 1);
+  num('contrast', -2, 3); num('sculpt', 0, 2); num('detail', 0, 2); num('sharp', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('brightness', -1, 1); num('dark', -1, 1); num('bright', -1, 1);
   s.layers = Number.isInteger(raw?.layers) ? Math.min(LAYERS.most, Math.max(1, raw.layers)) : null;
   s.rear = Boolean(raw?.rear);
   for (const [k, n, most] of [['light', 2, 0.98], ['at', 3, CRYSTAL.most]]) if (Array.isArray(raw?.[k]) && raw[k].length === n && raw[k].every((v) => Math.abs(v) <= most)) s[k] = [...raw[k]];
@@ -1020,9 +1035,9 @@ async function openProject(file) {
   if (p.version !== 1) throw new Error('This project was made with a newer version of the app.');
   state.turn++;
   const sides = Array.isArray(p.block) && p.block.length === 3 && p.block.every((v) => v > 0) ? p.block : CRYSTAL.start, shapes = new Map(), made = [];
-  for (const [i, raw] of list.entries()) {                    // the shapes first: a broken file changes nothing
+  for (const [i, raw] of list.entries()) {                    // the shapes first: a broken file changes nothing. A project from before Sharpness was there keeps its look
     if (!shapes.has(raw.bytes)) shapes.set(raw.bytes, await shapeIn(raw.bytes.slice().buffer));
-    const shape = shapes.get(raw.bytes), start = tame(raw.start, START), edits = Array.isArray(raw.edits) ? raw.edits.filter((e) => e?.near) : [];
+    const shape = shapes.get(raw.bytes), start = tame(raw.start, { ...START, sharp: 0 }), edits = Array.isArray(raw.edits) ? raw.edits.filter((e) => e?.near) : [];
     strokesFrom(Math.max(0, ...edits.map((e) => e.id || 0)));
     made.push(object({ name: String(raw.name ?? 'object').slice(0, 120), photo: raw.photo instanceof Uint8Array ? new Blob([raw.photo], { type: /^image\/[\w.+-]+$/.test(raw.photoType) ? raw.photoType : 'image/webp' }) : null, kind: shape.kind, shape, bytes: raw.bytes, start,
       set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 1 ? raw.share : 0.5, edits }));
@@ -1046,13 +1061,19 @@ $('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.ta
 // ------------------------------------------------------------------------------------------------ the machine
 /** Laser settings from a file or an earlier visit: only what the page knows, inside what its fields allow. */
 function clean(raw) {
-  const type = SAFE[raw?.type] ? raw.type : 'green', s = SAFE[type], num = (v, a, b, or) => (v >= a && v <= b ? +v : or);
+  const type = SAFE[raw?.type] ? raw.type : MACHINE.type, s = SAFE[type], num = (v, a, b, or) => (v >= a && v <= b ? +v : or);
   return keep({ ...MACHINE, type, free: Boolean(raw?.free), limitXY: num(raw?.limitXY, 0.02, 0.5, s.limitXY), limitZ: num(raw?.limitZ, 0.02, 1, s.limitZ), wall: num(raw?.wall, 1, 20, s.wall) });
+}
+/** Laser settings to keep. `v`: 2 since the limits moved closer; settings from before that hold the usual limits of then, not the user's own, move along. */
+function kept(m) { return { v: 2, ...m }; }
+function later(m) {
+  const was = !m?.v && BEFORE[m?.type];
+  return was && m.limitXY === was[0] && m.limitZ === was[1] ? { ...m, limitXY: SAFE[m.type].limitXY, limitZ: SAFE[m.type].limitZ } : m;
 }
 /** What this browser remembers. A machine kept by an early version has no laser type: limits it had below the safe ones stay, but are marked as such. */
 function known(old) {
-  if (old.type || !Object.keys(old).length) return clean(old);
-  const m = clean({ ...MACHINE, ...old, type: 'green', free: true }), s = SAFE.green;
+  if (old.type || !Object.keys(old).length) return clean(later(old));
+  const m = clean({ ...later({ ...SAFE.green, ...old, type: 'green' }), free: true }), s = SAFE.green;
   return { ...m, free: m.limitXY < s.limitXY || m.limitZ < s.limitZ || m.wall < s.wall };
 }
 function showMachine() {
@@ -1063,18 +1084,19 @@ function showMachine() {
 }
 function noteMachine(raised) {
   const { type, free } = state.machine, s = SAFE[type], values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
-  const from = type === 'uv' ? 'From what makers and users of UV lasers report, not from a laboratory test' : 'From a laboratory test on BK7 crystal glass';
+  const from = `The closest that makers and users of ${type === 'uv' ? 'UV' : 'green'} lasers report as working. Your power, lens and glass decide, so engrave the test crystal first`;
   $('m-note').className = free ? 'risk' : 'hint';
   for (const [id, least] of [['m-xy', s.limitXY], ['m-z', s.limitZ], ['m-wall', s.wall]]) $(id).classList.toggle('under', free && +$(id).value < least);
   $('m-note').textContent = free ? `Safe limits are off. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`
-    : `${raised ? `${raised} ` : ''}Safe for this laser: ${values}. ${from}. Wider is always fine.`;
-  $('m-gaps').textContent = type === 'uv' ? '0.04 to 0.10 mm' : '0.07 to 0.14 mm';
+    : `${raised ? `${raised} ` : ''}Closest for this laser: ${values}. ${from}. Wider is always safer.`;
+  $('m-gaps').textContent = type === 'uv' ? '0.03 to 0.08 mm' : '0.05 to 0.12 mm';
 }
 /** New laser settings count at once, for every object in the crystal. */
 function setMachine(m) {
   const old = JSON.stringify(state.machine), most = Math.max(1, (Math.min(...state.block) - 10) / 2);      // something has to fit between the walls
   state.machine = { ...m, wall: Math.min(m.wall, Math.max(most, m.free ? 0 : SAFE[m.type].wall)) };
-  store('machine', state.machine);
+  store('machine', kept(state.machine));
+  stage.setSpot(SPOT[state.machine.type]);
   if (JSON.stringify(state.machine) === old) return;
   if (!state.machine.free) for (const o of state.objects) o.set.dots = Math.min(DOTS.safe, o.set.dots);
   for (const o of ready()) fitIn(o);
@@ -1093,7 +1115,7 @@ for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('ch
 $('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
 $('m-save').addEventListener('click', () => {
   const { type, free, limitXY, limitZ, wall } = state.machine;
-  download(new Blob([JSON.stringify({ app: APP_NAME, laser: { type, free, limitXY, limitZ, wall } }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
+  download(new Blob([JSON.stringify({ app: APP_NAME, laser: kept({ type, free, limitXY, limitZ, wall }) }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
 });
 $('m-test').addEventListener('click', async () => { const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 
@@ -1118,6 +1140,7 @@ function atom() {
 arrange();
 paint();
 paintTools();
+stage.setSpot(SPOT[state.machine.type]);
 stage.setBlock([60, 80, 50], true);
 stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
 stage.setDots(atom(), true);

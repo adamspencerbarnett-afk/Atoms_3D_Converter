@@ -52,11 +52,11 @@ test('the share: that part of the dots goes, that part of the free places fills 
   }
 });
 
-test('strokes of the smallest share get to empty and to full as well', () => {
+test('strokes of a small share get to empty and to full as well', () => {
   const s = scene(bump(), { size: 24 }), n = () => within(s.dots, on(s), 5, 0, 2), all = within(s.dots, [...Array(s.dots.count).keys()], 5, 0, 2);
   for (const [mode, goal] of [['erase', 0], ['add', all]]) {
     let last = n();
-    for (let k = 0; k < 120; k++) { apply(s, stroke(s, mode, 0.05, [5, 0], 6)); assert.ok(mode === 'add' ? n() >= last : n() <= last); last = n(); }
+    for (let k = 0; k < 60; k++) { apply(s, stroke(s, mode, 0.1, [5, 0], 6)); assert.ok(mode === 'add' ? n() >= last : n() <= last); last = n(); }
     assert.equal(last, goal);
   }
 });

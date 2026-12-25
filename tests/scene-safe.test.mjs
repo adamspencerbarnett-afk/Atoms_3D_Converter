@@ -17,7 +17,7 @@ test('objects through each other: every gap holds, only dots near another object
     assert.ok(found[1].out > 50 && found[1].out < 0.35 * b.dots.count && found[2].out > 50, JSON.stringify(found));
     assert.ok(found.every((f) => f.off === 0));
     assert.equal(xyz.length / 3 + found[1].out + found[2].out, a.dots.count + b.dots.count + c.dots.count);
-    if (machine === MACHINE) assert.equal(slowPairs(xyz.slice(0, 12000), { gapXY: 0.09, gapZ: 0.27, beam: 'z' }), 0);
+    if (machine === MACHINE) assert.equal(slowPairs(xyz.slice(0, 12000), { gapXY: MACHINE.limitXY, gapZ: MACHINE.limitZ, beam: 'z' }), 0);
   }
 });
 test('objects apart: nothing goes, and moving one needs no new dots: they stay on the layers of the machine', () => {
@@ -27,5 +27,14 @@ test('objects apart: nothing goes, and moving one needs no new dots: they stay o
     assert.deepEqual(compose([a, b], { block: BLOCK, machine: MACHINE }), [{ out: 0, off: 0 }, { out: 0, off: 0 }]);
     const xyz = safe([a, b]);
     for (let i = 2; i < xyz.length; i += 3) assert.ok(Math.abs(xyz[i] / PLANE - Math.round(xyz[i] / PLANE)) < 1e-3, `${xyz[i]} mm is between two layers`);
+  }
+});
+test('the numbers written into the file keep every gap too: dots lie on whole thousandths of a millimetre before their gaps are checked', () => {
+  for (const machine of [MACHINE, { ...MACHINE, beam: 'y' }]) {
+    const items = [lay(round, {}, [0, 0, 0], machine), lay(face, { size: 26 }, [3, 2, 4], machine), lay(face, { size: 24, turn: 25 }, [-4, -3, 6], machine)];
+    compose(items, { block: BLOCK, machine });
+    const xyz = all(items, machine), written = xyz.map((v) => +v.toFixed(3));
+    assert.ok(xyz.every((v, i) => Math.abs(v - written[i]) < 1e-5), 'a dot moves when it is written');
+    assert.equal(checkDots(written, { ...limits(machine), block: BLOCK }).tooClose, 0);
   }
 });

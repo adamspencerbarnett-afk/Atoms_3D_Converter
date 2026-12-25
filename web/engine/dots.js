@@ -13,6 +13,7 @@
 // A large surface is cut into strips (`laying`). Every other strip is filled at the same time, by as many helpers as there are, then the strips
 // between them, which keep clear of what their neighbours have. The strips depend on the surface alone, so every computer makes the same dots.
 // Pure module: no DOM, runs in a worker, in the page and in Node tests.
+import { evenly } from './order.js';
 
 export function rng(seed) {                                   // mulberry32: small, fast, repeatable
   let a = seed >>> 0;
@@ -120,7 +121,7 @@ export class Strip {
       if (thick) M[j + 7] = thick[e];
     }
     const cap = this.cap = Math.ceil(area * layers) + 64;     // the most a set at distance 1 can hold is ~0.75 a unit area
-    this.P = new Float32Array(cap * 3); this.N = new Float32Array(cap * 3); this.L = new Float32Array(cap); this.K = mesh.mark && new Int8Array(cap * 2); this.I = new Uint8Array(cap);
+    this.P = new Float32Array(cap * 3); this.N = new Float32Array(cap * 3); this.L = new Float32Array(cap); this.K = mesh.mark && new Int8Array(cap * 3); this.I = new Uint8Array(cap);
     this.n = 0; this.ends = []; this.seed = (o.seed || 1) >>> 0; this.outside = this.tried = 0;
     // the dots by place: a cell holds chunks of five dots, side by side in memory
     const most = cap + 4096;
@@ -198,11 +199,12 @@ export class Strip {
           }
         }
         const z1 = z, y1 = y;
-        if (plane) {                                          // to the nearest layer of the machine, but not across the bounds
+        if (plane) {                                          // to the nearest layer of the machine, but not across the bounds; across the beam to the thousandth that files are written in
           const v = beamY ? y : z;
           let at = Math.round(v / plane) * plane;
           if (at > hp && v <= hp) at -= plane; else if (at < lp && v >= lp) at += plane;
-          if (beamY) y = at; else z = at;
+          x = Math.round(x * 1e3) / 1e3;
+          if (beamY) { y = at; z = Math.round(z * 1e3) / 1e3; } else { z = at; y = Math.round(y * 1e3) / 1e3; }
         }
         const along = axis === 0 ? x : y;
         if (along < from || along >= to) continue;            // another strip's
@@ -231,7 +233,7 @@ export class Strip {
         const i3 = n * 3;
         P[i3] = X; P[i3 + 1] = Y; P[i3 + 2] = Z; N[i3] = nx; N[i3 + 1] = ny; N[i3 + 2] = nz;
         Lm[n] = L[ia] * w + L[ib] * u + L[ic] * v; I[n] = k > 0 ? 1 : 0;
-        if (K) { Km[n * 2] = Math.round(127 * (K[ia * 2] * w + K[ib * 2] * u + K[ic * 2] * v)); Km[n * 2 + 1] = Math.round(127 * (K[ia * 2 + 1] * w + K[ib * 2 + 1] * u + K[ic * 2 + 1] * v)); }
+        if (K) for (let m = 0; m < 3; m++) Km[n * 3 + m] = Math.round(127 * (K[ia * 3 + m] * w + K[ib * 3 + m] * u + K[ic * 3 + m] * v));
         this.add(P[i3], P[i3 + 1], P[i3 + 2]);
         n++;
       }
@@ -244,7 +246,7 @@ export class Strip {
 
   end() {
     const { n, P, N, L, K, I, ends, tried, outside } = this;
-    return { n, P: P.slice(0, n * 3), N: N.slice(0, n * 3), L: L.slice(0, n), K: K && K.slice(0, n * 2), I: I.slice(0, n), ends, tried, outside };
+    return { n, P: P.slice(0, n * 3), N: N.slice(0, n * 3), L: L.slice(0, n), K: K && K.slice(0, n * 3), I: I.slice(0, n), ends, tried, outside };
   }
 }
 
@@ -308,9 +310,8 @@ function cut(mesh, o) {
       index[k++] = map[v];
     }
     const three = (from) => { const out = new Float32Array(n * 3); for (let i = 0, j = 0; i < n; i++, j += 3) { const e = used[i] * 3; out[j] = from[e]; out[j + 1] = from[e + 1]; out[j + 2] = from[e + 2]; } return out; };
-    const two = (from) => { const out = new Float32Array(n * 2); for (let i = 0, j = 0; i < n; i++, j += 2) { const e = used[i] * 2; out[j] = from[e]; out[j + 1] = from[e + 1]; } return out; };
     const one = (from) => { const out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = from[used[i]]; return out; };
-    return { mesh: { position: three(V), index, normal: three(N), lum: one(mesh.lum), mark: mesh.mark && two(mesh.mark), thick: mesh.thick && one(mesh.thick) }, o: { ...o, axis, from: s ? ends[s - 1] : -Infinity, to: end, seed: (o.seed || 1) + 7919 * (s + 1) } };
+    return { mesh: { position: three(V), index, normal: three(N), lum: one(mesh.lum), mark: mesh.mark && three(mesh.mark), thick: mesh.thick && one(mesh.thick) }, o: { ...o, axis, from: s ? ends[s - 1] : -Infinity, to: end, seed: (o.seed || 1) + 7919 * (s + 1) } };
   });
 }
 
@@ -343,7 +344,7 @@ export function* laying(mesh, { onProgress, ...o }) {
   }
   const made = S ? yield { jobs: parts.map((_, at) => ({ at, end: true })), share: 1 } : [], n = made.reduce((a, m) => a + m.n, 0);
   const tried = made.reduce((a, m) => a + m.tried, 0), outside = made.reduce((a, m) => a + m.outside, 0);
-  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n), inner = new Uint8Array(n), mark = mesh.mark && new Int8Array(n * 2);
+  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n), inner = new Uint8Array(n), mark = mesh.mark && new Int8Array(n * 3);
   // The order: pass by pass (coarse first), shuffled inside each pass. A dot is named by its strip and its place in it.
   const strip = new Uint8Array(n), place = new Uint32Array(n), rand = rng((o.seed || 1) ^ 0x5bd1e995);
   let to = 0;
@@ -355,22 +356,29 @@ export function* laying(mesh, { onProgress, ...o }) {
       strip[i] = strip[j]; place[i] = place[j]; strip[j] = a; place[j] = b;
     }
   }
+  if (o.facing) {                                              // seen from the front: put them in the order that looks even from there
+    const P = new Float32Array(n * 3);
+    for (let i = 0, b = 0; i < n; i++, b += 3) { const p = made[strip[i]].P, a = place[i] * 3; P[b] = p[a] / sx; P[b + 1] = p[a + 1] / sy; }
+    const order = evenly(P, o.gapXY / Math.sqrt(Math.max(1, o.shells)), rand), s = strip.slice(), q = place.slice();
+    for (let i = 0; i < n; i++) { strip[i] = s[order[i]]; place[i] = q[order[i]]; }
+  }
   for (let i = 0, b = 0; i < n; i++, b += 3) {
     const m = made[strip[i]], at = place[i], a = at * 3;
     xyz[b] = m.P[a] / sx; xyz[b + 1] = m.P[a + 1] / sy; xyz[b + 2] = m.P[a + 2] / sz;
     normal[b] = m.N[a]; normal[b + 1] = m.N[a + 1]; normal[b + 2] = m.N[a + 2];
     lum[i] = m.L[at]; inner[i] = m.I[at]; rank[i] = (i + 0.5) / n;
-    if (mark) { mark[i * 2] = m.K[at * 2]; mark[i * 2 + 1] = m.K[at * 2 + 1]; }
+    if (mark) for (let k = 0; k < 3; k++) mark[b + k] = m.K[a + k];
   }
   return { count: n, xyz, normal, lum, mark, rank, inner, clipped: tried ? outside / tried : 0 };
 }
 
 /**
  * mesh: { position: Float32Array (mm, x right, y up, z towards the viewer), index: Uint32Array, normal: Float32Array,
- *         lum: Float32Array (0-1 per vertex), mark?: Float32Array (two per vertex, marks.js), thick?: Float32Array (mm of material behind each vertex) }
+ *         lum: Float32Array (0-1 per vertex), mark?: Float32Array (three per vertex, marks.js), thick?: Float32Array (mm of material behind each vertex) }
  * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), shells, skin: mm, no dot lies deeper under the surface, layerGap (gap units, >= 1),
  *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use,
- *      plane: mm, dots lie only at whole steps of this along the beam, so the machine works in flat layers and rounds nothing, seed, onProgress }
+ *      facing: the dots are looked at from the front, so their order goes by how they are spread from there (order.js),
+ *      plane: mm, dots lie only at whole steps of this along the beam, and of 0.001 mm across it, so the machine works in flat layers and neither it nor the file rounds anything, seed, onProgress }
  * -> { count, xyz, normal, lum, mark (Int8), rank, inner (1: under the surface, 0: on it), clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
  */
 export function layDots(mesh, o) {

@@ -24,7 +24,7 @@ export function ball(r = 0.5, n = 90) {
 export function make(shape, set, machine = MACHINE) {
   const mesh = placeShape(shape, { size: set.size, depth: set.size * 0.38, width: set.width, deep: set.deep, gap: machine.limitXY * 1.1 });
   mesh.kind = shape.kind;
-  const plan = planDots(mesh, { budget: 300000, block: 'auto', ...set }, machine);      // a small budget: quick tests
+  const plan = planDots(mesh, { budget: 150000, block: 'auto', ...set }, machine);      // a small budget: quick tests
   if (!plan.block) return { mesh, plan };
   if (plan.shift) for (let i = 2; i < mesh.position.length; i += 3) mesh.position[i] += plan.shift;
   return { mesh, plan, dots: layDots(mesh, { ...plan, seed: 7 }) };

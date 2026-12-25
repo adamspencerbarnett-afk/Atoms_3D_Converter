@@ -7,9 +7,9 @@ import { checkDots } from '../web/engine/dots.js';
 import { ball, bump, limits, make } from './shapes.mjs';
 
 test('the expected number of dots is about right, so the detail budget holds', () => {
-  for (const size of [30, 60]) { const { dots, plan } = make(bump(), { size }); assert.ok(Math.abs(dots.count / plan.expected - 1) < 0.2, `${size}: ${dots.count} laid, ${plan.expected} expected`); }
-  const small = make(bump(), { size: 20 }).plan, large = make(bump(), { size: 130 }).plan;
-  assert.ok(Math.abs(small.gapXY - 0.099) < 1e-9, 'small models use the safe gap, never less');
+  for (const size of [12, 30, 60]) { const { dots, plan } = make(bump(), { size }); assert.ok(Math.abs(dots.count / plan.expected - 1) < 0.2, `${size}: ${dots.count} laid, ${plan.expected} expected`); }
+  const small = make(bump(), { size: 12 }).plan, large = make(bump(), { size: 130 }).plan;
+  assert.ok(Math.abs(small.gapXY - 1.02 * MACHINE.limitXY) < 1e-9, 'small models use the safe gap, never less');
   assert.ok(large.gapXY > small.gapXY && large.widened);
 });
 test('blocks: the smallest that fits, the margin kept', () => {
@@ -20,7 +20,7 @@ test('blocks: the smallest that fits, the margin kept', () => {
 test('width and depth change only their own direction, and the dots keep the safe gap', () => {
   const across = (d) => [0, 1, 2].map((a) => { let lo = 1e9, hi = -1e9; for (let i = a; i < d.xyz.length; i += 3) { lo = Math.min(lo, d.xyz[i]); hi = Math.max(hi, d.xyz[i]); } return [lo, hi]; });
   for (const [shape, set] of [[bump(), { width: 1.6 }], [bump(), { width: 0.5 }], [ball(), { width: 1.5 }], [ball(), { deep: 1.7 }], [ball(), { width: 0.6, deep: 0.5 }]]) {
-    const was = across(make(shape, { size: 25 }).dots), { dots, plan, mesh } = make(shape, { size: 25, ...set }), now = across(dots), by = [set.width ?? 1, 1, set.deep ?? 1];
+    const was = across(make(shape, { size: 16 }).dots), { dots, plan, mesh } = make(shape, { size: 16, ...set }), now = across(dots), by = [set.width ?? 1, 1, set.deep ?? 1];
     for (const a of shape.kind === 'solid' ? [0, 1, 2] : [0, 1]) {
       assert.ok(Math.abs((now[a][1] - now[a][0]) / (was[a][1] - was[a][0]) - by[a]) < 0.04, `${JSON.stringify(set)} axis ${a}`);
       assert.ok(Math.abs(now[a][0] + now[a][1]) < 0.6, 'grows evenly to both sides');
@@ -37,7 +37,7 @@ test('seen from the side, the dots do not stand in rows', () => {
     const full = [...slices.values()].filter((s) => s.length > 60);
     assert.ok(full.length > 20);
     let most = 0;
-    for (let f = 1.5; f < 8; f += 0.1) {
+    for (let f = 5; f < 14; f += 0.1) {                       // layers lie 0.08 to 0.2 mm apart; longer waves are the shape itself, one layer has them too
       let sum = 0;
       for (const s of full) { let c = 0, d = 0; for (const z of s) { c += Math.cos(2 * Math.PI * f * z); d += Math.sin(2 * Math.PI * f * z); } sum += (c * c + d * d) / s.length; }
       most = Math.max(most, sum / full.length);

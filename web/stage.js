@@ -9,6 +9,7 @@ import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloo
 import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
 import { GLSL, toneUniforms } from './engine/tone.js';
 import { untouched } from './engine/edit.js';
+import { SPOT } from './engine/auto.js';
 import { turner } from './engine/shape.js';
 
 const LASER = new THREE.Color(0x4dff2e);
@@ -47,13 +48,13 @@ export class Stage {
 
     // shared by all objects; what each has for itself: Cloud
     this.uniforms = { near: { value: null }, veil: { value: null }, planes: { value: new THREE.Vector2(1, 4000) },
-      tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: 0.075 }, laser: { value: LASER }, upto: { value: 1e6 } };
+      tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: SPOT.uv }, laser: { value: LASER }, upto: { value: 1e6 } };
     this.clouds = new Map();
     this.covers = new THREE.Scene();
     this.hazes = new THREE.Scene();
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
-        attribute vec3 n; attribute vec2 mark, edit; attribute float lum, rank, hid;
+        attribute vec3 n, mark; attribute vec2 edit; attribute float lum, rank, hid;
         uniform float px, spot, upto, fresh, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
@@ -177,6 +178,8 @@ export class Stage {
   only(ids) { for (const [id, c] of this.clouds) if (!ids.includes(id)) { c.leave(); this.clouds.delete(id); } }
   setDots(dots, play) { this.cloud().setDots(dots); if (play) this.play([0]); }
   setTone(tone) { this.cloud().setTone(tone); }
+  /** How wide one dot of the laser is, mm. */
+  setSpot(mm) { this.uniforms.spot.value = mm; }
   /** Runs the engraving of these objects, back to front. */
   play(ids) {
     this.scanning = false;
@@ -384,10 +387,10 @@ export class Stage {
 /** The dots of one object: what glows, and what tells how much of the rest it hides (`cover`, `haze`). They stand around its own middle; `pose` puts them in the block. */
 class Cloud {
   constructor(stage) {
-    const own = { lamp: new THREE.Vector3(0, 0, 1), sculpt: 0.3, gain: 1, lift: 0, dark: 0, cloth: 0, folds: 0, fill: 1, level: 1, curve: 1.5, limb: 0, rear: 0, over: 0, glow: 1.9, wide: 0.5, slack: 1, fresh: 0 };
+    const own = { lamp: new THREE.Vector3(0, 0, 1), sculpt: 0.3, gain: 1, lift: 0, dark: 0, high: 0, cloth: 0, folds: 0, fine: 0, fill: 1, level: 1, curve: 1.5, limb: 0, rear: 0, over: 0, glow: 4.4, wide: 0.5, slack: 1, fresh: 0 };
     this.uniforms = { ...stage.uniforms, ...Object.fromEntries(Object.entries(own).map(([k, value]) => [k, { value }])) };
     this.matrix = new THREE.Matrix4();
-    Object.assign(this, { laid: 0, glow: 1.9, crowd: 1 });
+    Object.assign(this, { laid: 0, glow: 4.4, crowd: 1 });
     for (const [name, to] of [['points', stage.block], ['cover', stage.covers], ['haze', stage.hazes]]) {
       const p = this[name] = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: this.uniforms, ...stage.paints[name] }));
       p.frustumCulled = p.matrixAutoUpdate = p.visible = false;
@@ -402,7 +405,7 @@ class Cloud {
   setDots(dots, turn = 0) {
     const g = new THREE.BufferGeometry(), n = dots.count ??= dots.rank.length, put = (name, list, each, share) => g.setAttribute(name, new THREE.BufferAttribute(list, each, share));
     put('position', dots.xyz, 3); put('n', dots.normal, 3, true); put('lum', dots.lum, 1, true); put('rank', dots.rank, 1);
-    put('mark', dots.mark ?? new Int8Array(n * 2), 2, true);
+    put('mark', dots.mark ?? new Int8Array(n * 3), 3, true);
     put('hid', dots.hidden ??= new Uint8Array(n), 1); put('edit', dots.edit ??= untouched(n), 2, true);
     this.dots = dots;
     this.laid = turn;
@@ -429,7 +432,8 @@ class Cloud {
   setSkin(wide = 0.5, slack = 2.6) { this.uniforms.wide.value = wide; this.uniforms.slack.value = slack; }
   setTone(tone) {
     // the eye adapts to a denser cloud; more dots than usual in the same place cover each other, so the light grows more slowly than their number
-    this.glow = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8) * Math.pow(tone.dense || 1, -0.6);
+    const full = 0.43 / this.uniforms.spot.value ** 2;       // dots per mm2 of a usual crystal: a smaller dot sends out less light
+    this.glow = 4.4 * Math.pow(Math.min(1, full / (tone.front || full)), 0.8) * Math.pow(tone.dense || 1, -0.6);
     this.uniforms.glow.value = this.glow * this.crowd;
     for (const [k, v] of Object.entries(toneUniforms(tone))) if (k === 'lamp') this.uniforms.lamp.value.fromArray(v); else this.uniforms[k].value = v;
   }

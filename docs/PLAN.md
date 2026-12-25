@@ -134,8 +134,8 @@ correct a side. The relief of the front appears first; full 3D follows from all 
   0.32 mm deep with a green laser. In a standing crystal the beam runs along the front, so more and closer shells fill the same depth.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
-- The crystal stands on a light base, as it will on a shelf. Its colour and strength, and "In glass", "Solid" or "Slice" for full 3D, are view only.
-  "Slice" is a thin cut that can be moved: white dots are the outer layer, blue ones lie under it. "In glass" shows exactly the dots of the file. How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
+- The crystal stands on a light base, as it will on a shelf. Its colour and strength are view only. There is one view, as in the glass, with exactly the dots
+  of the file. (A "Solid" and a "Slice" view were taken out again: the user needs the normal one only.) How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
 - Deeper shells do not lie at fixed steps: their depth drifts by up to one step from place to place (`drifts`). At fixed steps they showed
   as rows from the side. The front shell stays exactly on the surface, and the gap rule is unchanged. A test measures the rows.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
@@ -209,7 +209,8 @@ In many shop crystals several things stand at different depths: a couple, a pet 
 So does this app: one picture for each object works best, not one picture with everything in it.
 
 ### What the user does
-- **+** adds a picture, an example, or a copy. A new object goes to a free place on the same floor and gets a size that fits.
+- **+** opens a window with the two kinds of pictures that work best (one picture for a relief; front, side and back for full 3D), each with an example, what
+  matters, its prompt to copy and an upload button. Below that: a copy, or an example. A new object goes to a free place on the same floor and gets a size that fits.
 - A click on an object, or on its small picture, chooses it: it gets a box, and the panel shows its settings. Drag inside the box: move. A corner: resize.
   An edge: change one measure while the opposite side stays. The round handle: turn. Thin lines show the clear distance to the glass and turn amber where
   the object touches it; it cannot go farther. Guides help to line it up with the middle, another object or its floor.

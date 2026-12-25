@@ -72,11 +72,10 @@ function between({ frame }, now) {
 
 /**
  * The dots a stroke touches: indices.
- * s: { view, r: radius on the picture plane, near: from `reach`, or a cut-out of it (i0, j0: where it begins), slack: how deep the near side is (mm; Infinity: a relief has no far side),
- *      slab: [from, to] instead of `near`: only what a slice shows, frame }
+ * s: { view, r: radius on the picture plane, near: from `reach`, or a cut-out of it (i0, j0: where it begins), slack: how deep the near side is (mm; Infinity: a relief has no far side), frame }
  */
 export function touched(s, path, { count, xyz }, now) {
-  const { view: { eye: [ex, ey, ez], right: R, up: U, fwd: F }, r, near, slack, slab } = s, [xx, xz, yy, zx, zz, mx, mz] = between(s, now), [lu, hu, lv, hv] = boxOf(path, r), r2 = r * r;
+  const { view: { eye: [ex, ey, ez], right: R, up: U, fwd: F }, r, near, slack } = s, [xx, xz, yy, zx, zz, mx, mz] = between(s, now), [lu, hu, lv, hv] = boxOf(path, r), r2 = r * r;
   const { u0 = 0, v0 = 0, cell = 1, w = 0, h = 0, z: Z, i0 = 0, j0 = 0 } = near ?? {};
   let out = new Uint32Array(1024), n = 0;
   for (let i = 0, e = 0; i < count; i++, e += 3) {
@@ -85,10 +84,8 @@ export function touched(s, path, { count, xyz }, now) {
     const b = x * U[0] + y * U[1] + z * U[2];
     if (b < lv * d || b > hv * d) continue;
     const u = a / d, v = b / d;
-    if (slab) { if (d < slab[0] || d > slab[1]) continue; } else {
-      const p = Math.floor((u - u0) / cell) - i0, q = Math.floor((v - v0) / cell) - j0;
-      if (p >= 0 && q >= 0 && p < w && q < h && d > Z[q * w + p] + slack) continue;      // the far side, or a part behind
-    }
+    const p = Math.floor((u - u0) / cell) - i0, q = Math.floor((v - v0) / cell) - j0;
+    if (p >= 0 && q >= 0 && p < w && q < h && d > Z[q * w + p] + slack) continue;      // the far side, or a part behind
     if (!under(path, r2, u, v)) continue;
     if (n === out.length) { const more = new Uint32Array(n * 2); more.set(out); out = more; }
     out[n++] = i;

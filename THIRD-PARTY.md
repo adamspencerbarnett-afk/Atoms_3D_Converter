@@ -11,7 +11,7 @@ the rest from their makers.
 | [Saira](https://github.com/Omnibus-Type/Saira) typeface, **included** in `web/fonts` | text on the pages | SIL Open Font License 1.1, [copy](web/fonts/OFL.txt) |
 | Cat photo by Stefan van der Walt, from [scikit-image](https://github.com/scikit-image/scikit-image), **included** | examples | CC0 |
 
-The portrait, fantasy, soldier, robot and knight pictures were made with AI by the developer. They show no real person.
+The portrait, fantasy, soldier, robot, knight and front-side-back pictures were made with AI by the developer. They show no real person.
 
 ## Models
 | Model | Used for | Licence |

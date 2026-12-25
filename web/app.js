@@ -9,7 +9,7 @@ import { MACHINE, SAFE, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillF
 import { loadShape } from './engine/shape.js';
 import { safeRoom, roomOf, seat, largestIn, dims, pulled, freeSpot, RANGE } from './engine/scene.js';
 import { pack, unpack } from './project.js';
-import { PROMPTS, USES } from './prompts.js';
+import { PROMPTS, USES, WAYS } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
 import { take } from './handoff.js';
 
@@ -159,19 +159,7 @@ function pose(o) {
   stage.cloud(o.id).pose(o.set.at, o.set.turn, now.map((v, k) => v / o.laid[k]));
 }
 
-/** In glass, or solid to study a full 3D figure. Reliefs have no far side, so they have no choice. */
-function look() {
-  const round = ready().some((o) => o.shape.kind === 'solid'), way = round ? document.querySelector('[name=look]:checked').value : 'glass';
-  $('look').hidden = !ready().length;
-  $('see').hidden = !round;
-  $('h-slice').hidden = way !== 'slice';
-  $('h-view').hidden = way === 'slice';
-  stage.setLook(way);
-  paintTools();
-}
 lightControls($('light'), stage);
-for (const r of document.querySelectorAll('[name=look]')) r.addEventListener('change', look);
-$('cutat').addEventListener('input', (e) => { e.target.style.setProperty('--at', `${(e.target.value * 50) + 50}%`); stage.cutAt(+e.target.value); });
 
 /** Lays the dots of every object that has changed, and checks all of them together. Resolves when they are on the stage and checked. play: objects that are new. */
 async function lay({ play = [], draft = true } = {}) {
@@ -203,7 +191,8 @@ async function lay({ play = [], draft = true } = {}) {
     }
     if (play.length && !d.draft) { stage.play(play.map((o) => o.id)); play = []; }
     laidFor = d.draft ? before : crystal(sent);
-    look();
+    $('look').hidden = false;
+    paintTools();
     brush.fit();
   };
   try {
@@ -322,7 +311,7 @@ async function respace(o) {
   spacing = false;
   again.clear();
   if (fine && one?.mode === 'add' && o.lit === before) fine.more = one.amount === 1 ? 'It is full here: more dots would be too close.' : 'Hardly any room is left here. A higher percentage fills it up.';
-  if (fine && !told && one?.mode === 'erase' && one.amount === 1 && !one.slab && o.shape.kind === 'solid') { told = true; fine.more = 'What you see there now is the back of the figure. Erase again to remove it too.'; }
+  if (fine && !told && one?.mode === 'erase' && one.amount === 1 && o.shape.kind === 'solid') { told = true; fine.more = 'What you see there now is the back of the figure. Erase again to remove it too.'; }
   if (no === layNo) unbusy(900, fine);
 }
 const TOOLS = [...document.querySelectorAll('[data-tool]')].map((box) => ({ box, name: box.dataset.tool, button: box.querySelector('button'), share: box.querySelector('input') }));
@@ -657,17 +646,20 @@ function place(o, size) {
   if (others.length) o.set.at = freeSpot(room(o), others.map(stands), safeIn());
   o.start = { ...same(o.set), size: o.start.size };
 }
+// The plus button: two kinds of pictures, each with an example and its prompt. What is changed in a prompt stays until the page is closed.
+for (const [way, [kind, subject]] of Object.entries(WAYS)) $('ask-' + way).value = PROMPTS[kind].replace(/\[.*?\]/, `[${subject}]`);
 $('b-plus').addEventListener('click', () => {
-  const m = $('more'), r = $('b-plus').getBoundingClientRect();
-  if (m.togglePopover) m.togglePopover(); else m.hidden = !m.hidden;
-  m.style.left = `${Math.min(r.left, innerWidth - m.offsetWidth - 12)}px`; m.style.top = `${r.bottom + 6}px`;
+  $('n-solid').hidden = SITE || state.status.solid;           // the website does not know it before it is linked
+  $('d-add').showModal();
+  for (const way of Object.keys(WAYS)) { const e = $('ask-' + way); e.style.minHeight = ''; e.style.minHeight = `${e.scrollHeight + 2}px`; }
 });
-const less = () => $('more').hidePopover?.();
-$('more-file').addEventListener('click', () => { less(); $('extra').click(); });
-$('extra').addEventListener('change', (e) => { open([...e.target.files], 'add'); e.target.value = ''; });
-for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { less(); example(b.dataset.more, true); });
+let chosen;
+for (const b of document.querySelectorAll('[data-upload]')) b.addEventListener('click', () => { chosen = b.dataset.upload; $('extra').click(); });
+$('extra').addEventListener('change', (e) => { $('d-add').close(); open([...e.target.files], 'add', chosen); e.target.value = ''; });
+for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => copy($('ask-' + b.dataset.copy)));
+for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { $('d-add').close(); example(b.dataset.more, true); });
 $('more-copy').addEventListener('click', () => {
-  less();
+  $('d-add').close();
   if (!me.shape || state.objects.length >= MOST) return;
   const o = object({ ...Object.fromEntries(WHOLE.map((k) => [k, me[k]])), id: ++ids, set: same(me.set), start: same(me.start), kind: me.shape.kind, building: false });
   state.objects.push(o);
@@ -681,8 +673,8 @@ $('more-copy').addEventListener('click', () => {
 const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name || ''), isProject = (f) => /\.(atoms|json)$/i.test(f.name || '');
 /** Something is in the crystal already: where does the new one go? 'add', 'new' or null. */
 const whereTo = () => ask('Where should this picture go?', 'Add it as one more object, or start again with only this picture.', [['Add to this crystal', 'add'], ['Start a new crystal', 'new']]);
-/** One picture, or several of the same subject: the first is the front. how: 'add', 'new', or not said. */
-async function open(files, how) {
+/** One picture, or several of the same subject: the first is the front. how: 'add', 'new', or not said. way: 'relief' or 'solid', or not said: then the picture decides. */
+async function open(files, how, way) {
   const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
   if (isProject(file)) { load(file); return; }
@@ -699,7 +691,7 @@ async function open(files, how) {
     if (turn !== state.turn) return;
     const o = object({ source: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), photo: await small(file) });
     enter(o, how);
-    await build(o, true);
+    await build(o, true, way);
   } catch (e) { if (turn === state.turn) { busy(''); toast(e.message); } }
 }
 function full() { if (state.objects.length >= MOST) toast(`A crystal can hold ${MOST} objects.`); return state.objects.length >= MOST; }
@@ -755,7 +747,7 @@ async function arrive(o, first) {
   paint();
 }
 let bars = 0;
-async function build(o, first = false) {
+async function build(o, first = false, way) {
   if (!o.source) return;
   const turn = ++o.turn, wanted = () => still(o, turn), bar = ++bars, tell = (text, share) => { if (bar === bars) busy(text, share); };
   Object.assign(o, { building: true });
@@ -782,7 +774,7 @@ async function build(o, first = false) {
     if (first) { Object.assign(o.set, fromPicture(o.shape.facts)); o.start = same(o.set); }
     if (o.kind === 'solid') o.note = '';
     await arrive(o, first);
-    if (first && wanted() && o.kind === 'relief' && o.views.length > 1) allRound(o);
+    if (first && wanted() && o.kind === 'relief' && (way === 'solid' || o.views.length > 1)) allRound(o, way !== 'relief');
   } catch (e) {
     if (!wanted()) return;
     o.building = false;
@@ -798,11 +790,11 @@ async function build(o, first = false) {
 /** The start settings the picture itself asks for: how light it is, and how deep its subject is. */
 const fromPicture = ({ mean = 0.5, depth = START.depth } = {}) => ({ brightness: Math.max(-0.35, Math.min(0.4, (0.5 - mean) * 0.9)), depth: Math.min(RANGE.depth[1], Math.max(RANGE.depth[0], depth)) });
 
-/** Several views were found or given: the relief of the front is there at once, the full 3D shape follows by itself. */
-function allRound(o) {
-  const found = o.views.map((v) => SIDES[v].toLowerCase()).join(', ');
-  if (!state.status.views) { o.note = `Found these views: ${found}. This relief uses the front. To build full 3D from all of them, run ./setup.sh --full3d in the app's folder.`; paint(); return; }
-  o.note = `Found these views: ${found}. Building full 3D from them now, which takes a few minutes. For the front relief, choose Photo relief.`;
+/** Several views were found, or full 3D was asked for: the relief of the front is there at once, the full 3D shape follows by itself. go: false if a relief was asked for. */
+function allRound(o, go = true) {
+  const many = o.views.length > 1, found = many ? `Found these views: ${o.views.map((v) => SIDES[v].toLowerCase()).join(', ')}.` : 'Found one view only.', can = many ? state.status.views : state.status.solid;
+  if (!can || !go) { o.note = `${found} This relief uses the front. For full 3D${many ? ' from all of them' : ''}, ${can ? 'choose Full 3D' : "run ./setup.sh --full3d in the app's folder"}.`; paint(); return; }
+  o.note = `${found} Building full 3D ${many ? 'from them' : 'from it'} now, which takes a few minutes.${many ? '' : ' The sides it cannot see are a guess: a side and a back picture make them true.'} For the front relief, choose Photo relief.`;
   o.kind = 'solid';
   o.set.layers = null;
   build(o);
@@ -901,18 +893,28 @@ $('b-new').addEventListener('click', () => $('file').click());
 addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 // The ready prompts
-for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('click', async () => {
+for (const b of document.querySelectorAll('[data-prompt]')) b.addEventListener('click', () => {
   const box = $('prompt');
   box.hidden = false;
   box.value = PROMPTS[b.dataset.prompt];
   $('use').hidden = false;
   $('use').textContent = USES[b.dataset.prompt];
-  box.select();
+  copy(box);
   box.scrollIntoView({ block: 'nearest' });
-  try { await navigator.clipboard.writeText(box.value); toast('Copied. Change the words in [brackets] to your subject.', true); } catch { toast('Press Ctrl+C to copy the prompt.', true); }
 });
-addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); if (!document.querySelector('dialog[open]')) open(e.dataTransfer.files); });
-addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f && !document.querySelector('dialog[open]')) { e.preventDefault(); open(f); } });
+async function copy(box) {
+  box.select();
+  try { await navigator.clipboard.writeText(box.value); toast(/\[.*\]/.test(box.value) ? 'Copied. Change the words in [brackets] to your subject.' : 'Copied.', true); } catch { toast('Press Ctrl+C to copy the prompt.', true); }
+}
+/** A picture dropped or pasted. Over the window of the plus button it becomes one more object, of the kind it was dropped on. */
+function given(files, spot) {
+  const adds = $('d-add').open;
+  if (!files.length || (!adds && document.querySelector('dialog[open]'))) return;
+  if (adds) $('d-add').close();
+  open(files, adds ? 'add' : undefined, adds ? spot.closest?.('[data-way]')?.dataset.way : undefined);
+}
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); given([...e.dataTransfer.files], e.target); });
+addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].slice(0, 1); if (f.length) { e.preventDefault(); given(f, e.target); } });
 
 // ------------------------------------------------------------------------------------------------ files
 function download(blob, name) {
@@ -1020,7 +1022,7 @@ async function openProject(file) {
   const sides = Array.isArray(p.block) && p.block.length === 3 && p.block.every((v) => v > 0) ? p.block : CRYSTAL.start, shapes = new Map(), made = [];
   for (const [i, raw] of list.entries()) {                    // the shapes first: a broken file changes nothing
     if (!shapes.has(raw.bytes)) shapes.set(raw.bytes, await shapeIn(raw.bytes.slice().buffer));
-    const shape = shapes.get(raw.bytes), start = tame(raw.start, START), edits = Array.isArray(raw.edits) ? raw.edits : [];
+    const shape = shapes.get(raw.bytes), start = tame(raw.start, START), edits = Array.isArray(raw.edits) ? raw.edits.filter((e) => e?.near) : [];
     strokesFrom(Math.max(0, ...edits.map((e) => e.id || 0)));
     made.push(object({ name: String(raw.name ?? 'object').slice(0, 120), photo: raw.photo instanceof Uint8Array ? new Blob([raw.photo], { type: /^image\/[\w.+-]+$/.test(raw.photoType) ? raw.photoType : 'image/webp' }) : null, kind: shape.kind, shape, bytes: raw.bytes, start,
       set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 1 ? raw.share : 0.5, edits }));

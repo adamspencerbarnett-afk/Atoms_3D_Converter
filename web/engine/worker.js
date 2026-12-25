@@ -123,7 +123,7 @@ function send({ items, found }, have) {
     const normal = new Int8Array(dots.normal.length), lum = new Uint8Array(dots.count);
     for (let k = 0; k < normal.length; k++) normal[k] = Math.round(dots.normal[k] * 127);
     for (let k = 0; k < lum.length; k++) lum[k] = Math.round(dots.lum[k] * 255);
-    return { ...all, dots: { count: dots.count, xyz: dots.xyz.slice(), normal, lum, rank: dots.rank.slice(), mark: dots.mark?.slice(), inner: dots.inner.slice() } };
+    return { ...all, dots: { count: dots.count, xyz: dots.xyz.slice(), normal, lum, rank: dots.rank.slice(), mark: dots.mark?.slice() } };
   }) };
 }
 const moving = (r) => (r.objects ?? []).flatMap((o) => [o.state, o.edit, ...Object.values(o.dots ?? {})]).filter(ArrayBuffer.isView).map((v) => v.buffer);

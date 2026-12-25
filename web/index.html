@@ -55,14 +55,9 @@
 <!-- How the crystal is looked at: these never change the file -->
 <section id="look" aria-label="View" hidden>
   <div class="bar">
-    <div class="kind" id="see" role="radiogroup" aria-label="Look">
-      <label title="See-through, as the dots will look in the crystal"><input type="radio" name="look" value="glass" checked><span>In glass</span></label>
-      <label title="Hides the far side, to study the shape"><input type="radio" name="look" value="solid"><span>Solid</span></label>
-      <label title="A thin cut through the figure: which dots are on the surface, which under it"><input type="radio" name="look" value="slice"><span>Slice</span></label>
-    </div>
     <div class="light" id="light" role="group" aria-label="Light under the crystal"></div>
   </div>
-  <p class="hint"><span id="h-view"><span class="mouse"></span><span class="touch"></span> </span><span id="h-slice" hidden><span><b class="on">White</b>: outer layer. <b class="in">Blue</b>: layers under it.</span><span><label for="cutat">Move the cut</label><input id="cutat" type="range" min="-1" max="1" step="0.01" value="0"></span></span> <button id="b-home" hidden>Whole crystal</button></p>
+  <p class="hint"><span id="h-view"><span class="mouse"></span><span class="touch"></span> </span><button id="b-home" hidden>Whole crystal</button></p>
 </section>
 
 <!-- What is being worked on -->
@@ -148,13 +143,51 @@
 
 <div id="toast" role="alert" popover="manual" hidden></div>
 
-<!-- What the plus button offers -->
-<div id="more" popover aria-label="Add another object">
-  <button id="more-file">Upload image</button>
-  <button data-more="portrait"><img src="example/portrait.jpg" alt="">Portrait</button>
-  <button data-more="cat"><img src="example/cat.jpg" alt="">Cat</button>
-  <button id="more-copy"></button>
-</div>
+<!-- What the plus button offers: the two kinds of pictures, each with an example and the prompt that makes one like it -->
+<dialog id="d-add" aria-labelledby="t-add">
+  <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+  <h2 id="t-add">Add an object</h2>
+  <p>Two kinds of pictures give the best results. Upload your own, or copy a prompt into your AI picture maker and change the words in [brackets] first.</p>
+  <div class="ways">
+    <section data-way="relief" aria-labelledby="w-relief">
+      <h3 id="w-relief">Photo relief</h3>
+      <div class="shown">
+        <img src="example/way-relief.jpg" width="560" height="834" loading="lazy" alt="Example: a woman with long purple hair, head and chest, turned a little to one side, on a plain grey background">
+        <div>
+          <p>The front of your subject, sculpted from <b>one picture</b>. Ready in seconds. Best for faces, people and pets.</p>
+          <ul>
+            <li>Head and chest, turned a little to one side</li>
+            <li>Plain background with empty space all round</li>
+            <li>Soft light from one side, nothing pure black</li>
+          </ul>
+        </div>
+      </div>
+      <label for="ask-relief">Prompt</label>
+      <textarea id="ask-relief" rows="6" spellcheck="false"></textarea>
+      <div class="ends"><button class="quiet" data-copy="relief">Copy prompt</button><button class="main" data-upload="relief">Upload picture</button></div>
+    </section>
+    <section data-way="solid" aria-labelledby="w-solid">
+      <h3 id="w-solid">Full 3D</h3>
+      <div class="shown">
+        <img src="example/way-sheet.jpg" width="1100" height="738" loading="lazy" alt="Example: the same man three times side by side on white: from the front, from the side facing left, and from the back">
+        <div>
+          <p>The whole subject, all the way round, from its <b>front, side and back</b>. Takes a few minutes.</p>
+          <ul>
+            <li>All three in one picture, or as three pictures together</li>
+            <li>In this order, side view facing left</li>
+            <li>Same pose and height, clear gaps</li>
+            <li>Light clothes show better than dark</li>
+          </ul>
+          <p id="n-solid" class="warn" hidden>Full 3D is not installed yet. Run ./setup.sh --full3d in the app's folder.</p>
+        </div>
+      </div>
+      <label for="ask-solid">Prompt</label>
+      <textarea id="ask-solid" rows="6" spellcheck="false"></textarea>
+      <div class="ends"><button class="quiet" data-copy="solid">Copy prompt</button><button class="main" data-upload="solid">Upload picture</button></div>
+    </section>
+  </div>
+  <p class="others">Or add <button id="more-copy" class="quiet"></button><button class="quiet" data-more="portrait">Example: Portrait</button><button class="quiet" data-more="cat">Example: Cat</button></p>
+</dialog>
 <input id="extra" type="file" accept="image/*" multiple hidden>
 <input id="loads" type="file" accept=".atoms,.json" hidden>
 

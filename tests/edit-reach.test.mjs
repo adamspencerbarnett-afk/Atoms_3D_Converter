@@ -1,11 +1,11 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// Erase and Add dots on a full figure, after a change of size, and in a slice (the basics: edit.test.mjs).
+// Erase and Add dots on a full figure, and after a change of size (the basics: edit.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MACHINE } from '../web/engine/auto.js';
 import { checkDots } from '../web/engine/dots.js';
 import { shown } from '../web/engine/tone.js';
-import { nearSide, reach, finish, touched, draw, undo, untouched, distanceAt } from '../web/engine/edit.js';
+import { nearSide, reach, finish, draw, undo, untouched, distanceAt } from '../web/engine/edit.js';
 import { bump, ball, make, limits, tone } from './shapes.mjs';
 
 const front = (far = 200) => ({ eye: [0, 0, far], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1] });
@@ -55,12 +55,6 @@ test('strokes hold after a change of size, width and skin: the same place of the
     assert.equal(ring(0, 1.7, -5, -4), ring(0, 1.7, -5, -4, [...Array(b.dots.count).keys()]), 'all that is laid shows');
     safe(b);
   }
-});
-
-test('a slice: only what the cut shows', () => {
-  const s = scene(ball(), { size: 30 }), d = 200, one = { id: 0, mode: 'erase', amount: 1, view: front(), r: 4 / d, slab: [d - 0.45, d + 0.45], frame: s.now }, picks = touched(one, Float32Array.of(14.8 / d, 0), s.dots, s.now);
-  assert.ok(picks.length > 20);
-  assert.ok(picks.every((i) => Math.abs(s.dots.xyz[i * 3 + 2]) <= 0.451));
 });
 
 test('the distance under the pointer, on the figure and beside it', () => {

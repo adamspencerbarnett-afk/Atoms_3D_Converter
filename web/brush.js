@@ -42,8 +42,8 @@ export class Brush {
   look(o) {
     const all = this.mode === 'add', dots = o.cloud.dots, key = [...this.stage.camera.matrixWorld.elements, ...o.at, all].join(), had = this.seen.get(o.id);
     if (had?.key === key && had.dots === dots) return had;
-    const { view, slab } = this.stage.sight(), own = { ...view, eye: view.eye.map((v, k) => v - o.at[k]) }, cell = Math.max(0.4, 4 * o.gap);
-    const raw = nearSide(dots, own, cell, all), body = raw.gone ? nearSide(dots, own, cell, true) : raw, now = { view: own, slab, key, dots, body, near: slab ? null : reach(raw) };
+    const { view } = this.stage.sight(), own = { ...view, eye: view.eye.map((v, k) => v - o.at[k]) }, cell = Math.max(0.4, 4 * o.gap);
+    const raw = nearSide(dots, own, cell, all), body = raw.gone ? nearSide(dots, own, cell, true) : raw, now = { view: own, key, dots, body, near: reach(raw) };
     this.seen.set(o.id, now);
     return now;
   }
@@ -72,7 +72,7 @@ export class Brush {
     const s = this.look(on), { dots } = on.cloud;
     this.at = [e.clientX, e.clientY];
     this.stroke = { on, seen: s, by: e.pointerId, path: [], hits: 0, marked: new Uint8Array(dots.count), before: dots.edit.slice(),
-      one: { mode: this.mode, amount: this.amount, view: s.view, r: this.px / 2 / this.stage.scale, near: s.near, slab: s.slab, slack: on.deep, frame: on.frame } };
+      one: { mode: this.mode, amount: this.amount, view: s.view, r: this.px / 2 / this.stage.scale, near: s.near, slack: on.deep, frame: on.frame } };
     this.stage.freeze(true);
     this.stage.canvas.setPointerCapture(e.pointerId);
     this.add(e.clientX, e.clientY);
@@ -143,7 +143,7 @@ export class Brush {
     if (at) for (const [k, v] of [['cx', at[0] - box.left], ['cy', at[1] - box.top], ['r', this.px / 2]]) this.ring.setAttribute(k, v);
     if ((this.turning && !this.shown) || !this.targets().length) return;
     if (!this.mode && !at) { this.size((this.px / this.stage.scale) * this.stage.controls.getDistance()); canvas.classList.remove('draws'); return; }
-    const slab = this.stage.sight().slab, under = this.under(...(at || this.stage.middle())), far = slab ? (slab[0] + slab[1]) / 2 : under.far;
+    const under = this.under(...(at || this.stage.middle())), { far } = under;
     this.ring.classList.toggle('off', !under.touches);
     canvas.classList.toggle('draws', under.draws || Boolean(this.stroke));
     if (far < Infinity) this.size((this.px / this.stage.scale) * far);

@@ -13,7 +13,6 @@ import { turner } from './engine/shape.js';
 
 const LASER = new THREE.Color(0x4dff2e);
 const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
-const SLICE = 0.9;                                            // mm: how thick the cut of the Slice view is
 const LABEL = 6;                                              // px kept free beside the block and its plinth
 const clamp = (v, most) => Math.max(-most, Math.min(most, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -38,7 +37,6 @@ export class Stage {
 
     this.tint = { value: new THREE.Color(0xffc88a) };          // the light base: its colour and strength, shared by all it falls on
     this.power = { value: 1 };
-    this.base = 1;
     this.block = new THREE.Group();
     this.shine = { tint: this.tint, power: this.power, tall: { value: 80 } };
     this.glass = new THREE.Mesh(undefined, glass(THREE.FrontSide, 1, this.shine));
@@ -48,7 +46,7 @@ export class Stage {
     this.scene.add(this.block);
 
     // shared by all objects; what each has for itself: Cloud
-    this.uniforms = { slice: { value: 0 }, cut: { value: 0 }, gaze: { value: new THREE.Vector3(0, 0, -1) }, solid: { value: 0 }, near: { value: null }, veil: { value: null }, planes: { value: new THREE.Vector2(1, 4000) },
+    this.uniforms = { near: { value: null }, veil: { value: null }, planes: { value: new THREE.Vector2(1, 4000) },
       tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: 0.075 }, laser: { value: LASER }, upto: { value: 1e6 } };
     this.clouds = new Map();
     this.covers = new THREE.Scene();
@@ -56,7 +54,7 @@ export class Stage {
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
         attribute vec3 n; attribute vec2 mark, edit; attribute float lum, rank, hid;
-        uniform float px, spot, upto, fresh, solid, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
+        uniform float px, spot, upto, fresh, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
           float z = planes.x * planes.y / (planes.y - texture2D(near, at).x * (planes.y - planes.x));
@@ -70,16 +68,14 @@ export class Stage {
     this.paints = {};
     this.paints.points = { transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
-        attribute float inner; uniform highp sampler2D veil; uniform float power, slice, cut; uniform vec3 gaze; varying float a, hot, soft, lit, under;
+        uniform highp sampler2D veil; uniform float power; varying float a, hot, soft, lit;
         void main() {
           vec4 real = modelMatrix * vec4(position, 1.0), mv = viewMatrix * real;
           gl_Position = projectionMatrix * mv;
           bool on = there(real);
           vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
-          float through = solid > 0.5 ? 0.0 : exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
+          float through = exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
           float seen = on ? mix(1.0, through, behind(mv, at)) : 0.0;
-          under = slice * inner;
-          if (slice > 0.5 && on) seen = abs(dot(real.xyz, gaze) - cut) < ${(SLICE / 2).toFixed(2)} ? 1.0 : 0.01;      // the rest only hints at the figure
           float d = spot * px / -mv.z, size = max(d, 2.6);          // real size on screen; smaller ones melt together as they do for the eye
           soft = smoothstep(4.0, 2.6, size);
           hot = fresh * smoothstep(1.6, 0.0, upto - real.z);
@@ -89,13 +85,12 @@ export class Stage {
           if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float a, hot, soft, lit, under; uniform vec3 laser, tint; uniform float glow, power, slice;
+        varying float a, hot, soft, lit; uniform vec3 laser, tint; uniform float glow, power;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float r = dot(c, c), s = mix(smoothstep(0.5, 0.25, sqrt(r)), 2.4 * exp(-18.0 * r) * step(r, 0.25), soft);
           vec3 white = mix(vec3(0.86, 0.95, 1.0), mix(tint, vec3(1.0), 0.3), clamp(power * 4.0, 0.0, 1.0));
-          vec3 plain = mix(vec3(4.5), vec3(0.35, 2.2, 6.0), under);      // in a slice: white on the surface, blue under it, whatever the light
-          gl_FragColor = vec4(mix(mix(white * lit, laser * 2.2, hot) * glow, plain, slice), a * s);
+          gl_FragColor = vec4(mix(white * lit, laser * 2.2, hot) * glow, a * s);
         }` };
 
     // Two small pictures made before each frame. depths: every dot as a disc, so where the near sides of the objects are.
@@ -198,10 +193,10 @@ export class Stage {
     this.room.material.color.set(touched ? 0xffb43a : 0x8fb3aa);
   }
 
-  /** The present view, for the brush. In a slice also which distances from the eye the cut shows. */
+  /** The present view, for the brush. */
   sight() {
-    const c = this.camera, m = c.matrixWorld.elements, eye = c.position.toArray(), fwd = [-m[8], -m[9], -m[10]], at = this.uniforms.cut.value - c.position.dot(this.way.fromArray(fwd));
-    return { view: { eye, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], fwd }, slab: this.uniforms.slice.value ? [at - SLICE / 2, at + SLICE / 2] : null };
+    const c = this.camera, m = c.matrixWorld.elements, eye = c.position.toArray();
+    return { view: { eye, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], fwd: [-m[8], -m[9], -m[10]] } };
   }
   /** A spot on the page -> the spot of the picture plane at distance 1 (mm across for each mm away from the eye). */
   spotAt(x, y) {
@@ -241,26 +236,10 @@ export class Stage {
   /** The view stands still while a stroke is drawn. */
   freeze(on) { this.still = on; this.controls.enableZoom = !on; }
 
-  /**
-   * `way`: 'glass', where a near side full of dots hides most of the far side; 'solid': nothing of the far side shows; 'slice': only a thin
-   * cut, square to the eye, with the dots under the surface in another colour; `cutAt` moves it.
-   * `wide`, `slack`: Cloud.setSkin, for a page with one object.
-   */
-  setLook(way, wide, slack) {
-    this.uniforms.solid.value = way === 'solid' ? 1 : 0;
-    this.uniforms.slice.value = way === 'slice' ? 1 : 0;
-    this.power.value = this.base * (way === 'slice' ? 0.12 : 1);      // a slice is read best in the dark
-    if (wide) this.cloud().setSkin(wide, slack);
-  }
-
-  /** Where the slice is: -1 the side of the figure nearest to the eye, 0 its middle, 1 its far side. */
-  cutAt(share) { this.share = share; }
-
   /** The base under the crystal. It changes what you see, never which dots there are. color: '#rrggbb', power: 0 (off) to 2. */
   setLight({ color, power }) {
     this.tint.value.set(color);
-    this.base = power;
-    this.power.value = power * (this.uniforms.slice.value ? 0.12 : 1);
+    this.power.value = power;
   }
 
   /** The laser sheet sweeping the block while the shape is being made. */
@@ -355,10 +334,6 @@ export class Stage {
     this.room.visible = this.room.material.opacity > 0.005;
     this.controls.autoRotate = !calm && Boolean(this.idle);
     if (!this.still) { this.controls.update(); this.hold(dt); }
-    this.camera.getWorldDirection(u.gaze.value);
-    const box = (this.all ??= new THREE.Box3()).makeEmpty(), g = u.gaze.value;
-    for (const c of this.clouds.values()) if (c.box) box.union(c.box);
-    if (!box.isEmpty()) u.cut.value = box.getCenter(this.mid ??= new THREE.Vector3()).dot(g) + ((this.share ?? 0) / 2) * box.getSize(this.big ??= new THREE.Vector3()).dot(this.way.set(Math.abs(g.x), Math.abs(g.y), Math.abs(g.z)));
     this.look();
     this.composer.render();
     this.place();
@@ -386,7 +361,8 @@ export class Stage {
     r.setClearColor(0x000000, 0);
     r.setRenderTarget(this.depths);
     r.render(this.covers, this.camera);
-    if (!this.uniforms.solid.value) { r.setRenderTarget(this.veils); r.render(this.hazes, this.camera); }
+    r.setRenderTarget(this.veils);
+    r.render(this.hazes, this.camera);
     r.setRenderTarget(null);
   }
 
@@ -422,11 +398,11 @@ class Cloud {
   each(act) { for (const p of [this.points, this.cover, this.haze]) act(p); }
   leave() { this.points.geometry.dispose(); this.each((p) => { p.removeFromParent(); p.material.dispose(); }); }
 
-  /** dots: { count?, xyz, normal, lum, rank, mark?, inner?, hidden?, edit? }; turn: how it was turned when they were laid, degrees */
+  /** dots: { count?, xyz, normal, lum, rank, mark?, hidden?, edit? }; turn: how it was turned when they were laid, degrees */
   setDots(dots, turn = 0) {
     const g = new THREE.BufferGeometry(), n = dots.count ??= dots.rank.length, put = (name, list, each, share) => g.setAttribute(name, new THREE.BufferAttribute(list, each, share));
     put('position', dots.xyz, 3); put('n', dots.normal, 3, true); put('lum', dots.lum, 1, true); put('rank', dots.rank, 1);
-    put('mark', dots.mark ?? new Int8Array(n * 2), 2, true); put('inner', dots.inner ?? new Uint8Array(n), 1);
+    put('mark', dots.mark ?? new Int8Array(n * 2), 2, true);
     put('hid', dots.hidden ??= new Uint8Array(n), 1); put('edit', dots.edit ??= untouched(n), 2, true);
     this.dots = dots;
     this.laid = turn;

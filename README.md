@@ -16,7 +16,8 @@ every dot before it lets you save.
 - **Photo relief** (about 12 s): the front of the subject, sculpted from one picture. For faces, pets, whole figures, flat objects
 - **Full 3D** (2 to 5 min, optional): the whole subject, all the way round, from front, side and back views or from one picture
 - **Your crystal**: starts at 50 x 50 x 50 mm. Click the numbers and type the size of yours
-- **Several objects in one crystal**: **+** adds a picture, an example or a copy. Click an object to get its box: drag inside it to move the object,
+- **Several objects in one crystal**: **+** shows the two kinds of pictures that work best, each with an example and
+  its prompt, and adds yours. Click an object to get its box: drag inside it to move the object,
   a corner to resize it, an edge to stretch it, the round handle to turn it. Objects stop at the clear distance to the glass
 - All objects are laid as one: every gap also holds where they touch, and what stands behind can be faded
 - **Save** and **Load** keep the whole crystal as a project file. Undo takes back every step
@@ -25,7 +26,6 @@ every dot before it lets you save.
   folds and edges, dark parts
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
-- A slice view that cuts through a full 3D figure, to see its hollow skin of dots
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
 - Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
 - Safe limits for older green lasers and newer UV ones. You can turn them off for a whiter, denser crystal; the app then warns you

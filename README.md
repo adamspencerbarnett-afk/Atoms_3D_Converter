@@ -18,6 +18,7 @@ every dot before it lets you save.
 - Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
 - Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, clothing and texture,
   folds and edges, dark parts
+- **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
 - A slice view that cuts through a full 3D figure, to see its hollow skin of dots
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close

@@ -8,6 +8,7 @@ import { RenderPass } from './vendor/three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
 import { GLSL, toneUniforms } from './engine/tone.js';
+import { untouched } from './engine/edit.js';
 
 const LASER = new THREE.Color(0x4dff2e);
 const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
@@ -29,6 +30,7 @@ export class Stage {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.07, screenSpacePanning: true, minPolarAngle: 0.35, maxPolarAngle: 1.85, autoRotateSpeed: 0.9 });
     // left button or one finger turns; right button or two fingers move what is in the middle; the wheel zooms; double-click shows it all
+    this.controls.zoomToCursor = true;
     this.controls.listenToKeyEvents(canvas);                  // the arrow keys move too
     this.controls.addEventListener('start', () => { this.touched = performance.now(); this.homing = false; });
     canvas.addEventListener('dblclick', () => this.home());
@@ -49,7 +51,7 @@ export class Stage {
       px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
-        attribute vec3 n; attribute vec2 mark; attribute float lum, rank, hid;
+        attribute vec3 n; attribute vec2 mark, edit; attribute float lum, rank, hid;
         uniform float px, spot, reveal, solid, slack, wide, tall; uniform vec2 span, planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
@@ -60,7 +62,7 @@ export class Stage {
           vec2 r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
           return 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
         }
-        bool there(float level) { return rank < density(lum, n, hid, mark) && position.z <= level + 0.001; }`;
+        bool there(float level) { return shows(rank, density(lum, n, hid, mark), edit) && position.z <= level + 0.001; }`;
     this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
@@ -102,10 +104,10 @@ export class Stage {
     this.cover = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
       uniforms: this.uniforms, colorWrite: false,
       vertexShader: /* glsl */ `
-        uniform float px, wide, reveal; uniform vec2 span;
+        attribute vec2 edit; uniform float px, wide, reveal; uniform vec2 span;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = position.z <= mix(span.x, span.y, reveal) + 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+          gl_Position = position.z <= mix(span.x, span.y, reveal) + 0.001 && edit.x + edit.y > 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
           gl_PointSize = max(1.0, 0.5 * wide * px / -mv.z);       // these pictures are half the size
         }`,
       fragmentShader: `void main() { ${disc} gl_FragColor = vec4(1.0); }` }));
@@ -180,6 +182,8 @@ export class Stage {
     g.setAttribute('mark', new THREE.BufferAttribute(dots.mark ?? new Int8Array(dots.rank.length * 2), 2, true));
     g.setAttribute('inner', new THREE.BufferAttribute(dots.inner ?? new Uint8Array(dots.rank.length), 1));
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
+    g.setAttribute('edit', new THREE.BufferAttribute(dots.edit ??= untouched(dots.rank.length), 2, true));
+    this.dots = dots;
     this.points.geometry.dispose();
     this.points.geometry = this.cover.geometry = this.haze.geometry = g;
     this.stretch(1, 1, 1);
@@ -188,6 +192,27 @@ export class Stage {
     if (play && !calm) { this.uniforms.reveal.value = 0; this.playing = true; } else if (!this.playing) this.uniforms.reveal.value = 1;
     this.scanning = false;
   }
+
+  /** What was changed by hand (engine/edit.js): shown at once, without new dots. */
+  setEdit(edit) { this.dots.edit.set(edit); this.edited(); }
+  edited() { this.points.geometry.attributes.edit.needsUpdate = true; }
+
+  /** The present view, for the brush. In a slice also which distances from the eye the cut shows. */
+  sight() {
+    const c = this.camera, m = c.matrixWorld.elements, eye = c.position.toArray(), fwd = [-m[8], -m[9], -m[10]], at = this.uniforms.cut.value - c.position.dot(this.way.fromArray(fwd));
+    return { view: { eye, right: [m[0], m[1], m[2]], up: [m[4], m[5], m[6]], fwd }, slab: this.uniforms.slice.value ? [at - SLICE / 2, at + SLICE / 2] : null };
+  }
+  /** A spot on the page -> the spot of the picture plane at distance 1 (mm across for each mm away from the eye). */
+  spotAt(x, y) {
+    const box = this.canvas.getBoundingClientRect(), v = this.way.set(((x - box.left) / box.width) * 2 - 1, 1 - ((y - box.top) / box.height) * 2, 0.5).applyMatrix4(this.camera.projectionMatrixInverse);
+    return [v.x / -v.z, v.y / -v.z];
+  }
+  /** Where on the page the view is centred. */
+  middle() { const box = this.canvas.getBoundingClientRect(), v = this.way.copy(this.controls.target).project(this.camera); return [box.left + ((v.x + 1) / 2) * box.width, box.top + ((1 - v.y) / 2) * box.height]; }
+  /** Page pixels for one unit of that plane. */
+  get scale() { return this.view2.h / (2 * Math.tan((this.camera.fov * Math.PI) / 360)); }
+  /** The view stands still while a stroke is drawn. */
+  freeze(on) { this.still = on; this.controls.enableZoom = !on; }
 
   /** While a slider moves: the last dots simply stretched on screen. The real ones follow on release. */
   stretch(x, y, z) { for (const p of [this.points, this.cover, this.haze]) p.scale.set(x, y, z); }
@@ -310,8 +335,7 @@ export class Stage {
     }
     this.sheet.material.opacity += (sheet - this.sheet.material.opacity) * Math.min(1, dt * 10);
     this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
-    this.controls.update();
-    this.hold(dt);
+    if (!this.still) { this.controls.update(); this.hold(dt); }
     this.camera.getWorldDirection(u.gaze.value);
     const box = this.points.geometry.boundingBox, g = u.gaze.value;
     if (box) u.cut.value = box.getCenter(this.mid ??= new THREE.Vector3()).dot(g) + ((this.share ?? 0) / 2) * box.getSize(this.big ??= new THREE.Vector3()).dot(this.way.set(Math.abs(g.x), Math.abs(g.y), Math.abs(g.z)));

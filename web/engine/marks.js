@@ -70,34 +70,39 @@ function ofMesh({ position: P, index: T, light }) {
     for (let k = 0; k < 3; k++) count[T[t + k]] += 2;
   }
   for (let i = 0; i < n; i++) { x[i * 4] = P[i * 3]; x[i * 4 + 1] = P[i * 3 + 1]; x[i * 4 + 2] = P[i * 3 + 2]; x[i * 4 + 3] = light[i] / 255; }
-  const step = (v) => {                                       // every corner takes the average of its neighbours
-    const out = new Float32Array(n * 4);
-    for (let t = 0; t < T.length; t += 3) {
+  const step = (v, out) => {                                  // every corner takes the average of its neighbours
+    out.fill(0);
+    for (let t = 0; t < T.length; t += 3) {                   // written out for all four numbers: this loop runs up to 40 times
       const a = T[t] * 4, b = T[t + 1] * 4, c = T[t + 2] * 4;
-      for (let k = 0; k < 4; k++) { const A = v[a + k], B = v[b + k], C = v[c + k]; out[a + k] += B + C; out[b + k] += A + C; out[c + k] += A + B; }
+      const a0 = v[a], a1 = v[a + 1], a2 = v[a + 2], a3 = v[a + 3], b0 = v[b], b1 = v[b + 1], b2 = v[b + 2], b3 = v[b + 3], c0 = v[c], c1 = v[c + 1], c2 = v[c + 2], c3 = v[c + 3];
+      out[a] += b0 + c0; out[a + 1] += b1 + c1; out[a + 2] += b2 + c2; out[a + 3] += b3 + c3;
+      out[b] += a0 + c0; out[b + 1] += a1 + c1; out[b + 2] += a2 + c2; out[b + 3] += a3 + c3;
+      out[c] += a0 + b0; out[c + 1] += a1 + b1; out[c + 2] += a2 + b2; out[c + 3] += a3 + b3;
     }
-    for (let i = 0; i < n; i++) if (count[i]) for (let k = 0; k < 4; k++) out[i * 4 + k] /= count[i]; else for (let k = 0; k < 4; k++) out[i * 4 + k] = v[i * 4 + k];
+    for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const d = count[i];
+      if (d) { out[j] /= d; out[j + 1] /= d; out[j + 2] /= d; out[j + 3] /= d; } else { out[j] = v[j]; out[j + 1] = v[j + 1]; out[j + 2] = v[j + 2]; out[j + 3] = v[j + 3]; }
+    }
     return out;
   };
   // Repeated averaging spreads slowly (four times the steps for twice the reach). Chebyshev steps with falling weights reach as far as the
   // number of steps, and give the same kind of soft average.
   const steps = Math.min(40, Math.max(3, Math.round((1.6 * AROUND) / (edges / (T.length / 3) || 1))));
-  let before = x, now = step(x), all = 1;
+  let before = x.slice(), now = step(x, new Float32Array(n * 4)), spare = new Float32Array(n * 4), all = 1;
   const soft = x.slice();
   for (let j = 1; j <= steps; j++) {
     const w = 2 * (1 - j / (steps + 1));
     for (let i = 0; i < soft.length; i++) soft[i] += w * now[i];
     all += w;
-    const next = step(now);
+    const next = step(now, spare);
     for (let i = 0; i < next.length; i++) next[i] = 2 * next[i] - before[i];
-    before = now; now = next;
+    spare = before; before = now; now = next;
   }
   const own = new Float32Array(n), high = new Float32Array(n);
   let mean = 0;
-  for (let i = 0; i < n; i++) {
-    const d = [0, 1, 2, 3].map((k) => x[i * 4 + k] - soft[i * 4 + k] / all);
-    own[i] = d[3];
-    high[i] = d[0] * N[i * 3] + d[1] * N[i * 3 + 1] + d[2] * N[i * 3 + 2];
+  for (let i = 0, j = 0, k = 0; i < n; i++, j += 4, k += 3) {
+    own[i] = x[j + 3] - soft[j + 3] / all;
+    high[i] = (x[j] - soft[j] / all) * N[k] + (x[j + 1] - soft[j + 1] / all) * N[k + 1] + (x[j + 2] - soft[j + 2] / all) * N[k + 2];
     mean += high[i] / n;
   }
   return [own, high.map((v) => v - mean)];                    // a body is round everywhere: only what is rounder than usual counts

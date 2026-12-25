@@ -12,6 +12,7 @@
 <!-- The crystal -->
 <div id="stage">
   <canvas id="view" tabindex="0" aria-label="The crystal. Drag to turn it, drag with the right button or use the arrow keys to move it, use the wheel to zoom."></canvas>
+  <svg id="brush" aria-hidden="true" style="display: none"><circle/></svg>
   <div id="labels" aria-hidden="true"><span id="l-width"></span><span id="l-height"></span><span id="l-depth"></span></div>
 </div>
 
@@ -63,6 +64,9 @@
   <p class="hint"><span id="h-view"><span class="mouse">Drag to turn, right-drag to move, wheel to zoom.</span><span class="touch">One finger turns, two fingers move and zoom.</span> The view never changes the file.</span><span id="h-slice" hidden><span><b class="on">White</b>: outer layer. <b class="in">Blue</b>: layers under it.</span><span><label for="cutat">Move the cut</label><input id="cutat" type="range" min="-1" max="1" step="0.01" value="0"></span></span> <button id="b-home" hidden>Whole crystal</button></p>
 </section>
 
+<!-- What is being worked on -->
+<div id="busy" role="status" hidden><span></span><small></small><i><b></b></i></div>
+
 <!-- Controls -->
 <aside id="panel" aria-label="Settings" hidden>
   <p class="what">Changes the engraving. <i class="mark"></i> default</p>
@@ -83,7 +87,7 @@
   <div class="field row"><label for="block">Crystal, mm</label><select id="block"></select></div>
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
-  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="2" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
+  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="3" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
   <div class="lamp">
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
     <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
@@ -95,6 +99,19 @@
 <div id="left">
   <figure id="photo" hidden><img alt="Your picture"></figure>
   <p id="note" role="status" hidden></p>
+  <section id="tools" role="group" aria-label="Edit dots by hand" hidden>
+    <div class="tool" data-tool="erase">
+      <button aria-pressed="false" title="Drag on the figure to remove dots. Click again to stop (Esc)">Erase</button>
+      <input type="range" min="5" max="100" step="5" value="100" aria-label="Erase: how many of the dots" title="How many of the dots go: 100% clears the circle"><output></output>
+    </div>
+    <div class="tool" data-tool="add">
+      <button aria-pressed="false" title="Drag on the figure to bring in more dots. Click again to stop (Esc)">Add dots</button>
+      <input type="range" min="5" max="100" step="5" value="100" aria-label="Add dots: how many of those that still fit" title="How many of the dots that still fit come in: 100% is as full as the safe gaps allow"><output></output>
+    </div>
+    <div class="tool ring"><label for="t-size">Circle</label><input id="t-size" type="range" min="0" max="1" step="0.005" title="Width of the circle ( [ and ] )"><output id="o-ring"></output></div>
+    <button id="t-undo" class="quiet" title="Take back the last stroke (Ctrl+Z)" disabled>Undo</button>
+    <button id="t-clear" class="quiet" title="Take back everything drawn by hand. Your settings stay" disabled>Reset</button>
+  </section>
   <details id="advanced" hidden>
     <summary>Advanced settings</summary>
     <div>
@@ -120,7 +137,6 @@
   <button id="b-save" class="main" disabled>Engrave file</button>
 </footer>
 
-<div id="busy" role="status" hidden><span></span><i><b></b></i></div>
 <div id="toast" role="alert" hidden></div>
 
 <!-- Save dialog -->

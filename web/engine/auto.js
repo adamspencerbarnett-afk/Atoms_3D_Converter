@@ -69,7 +69,8 @@ export function gapArea(mesh, gapXY, gapZ, beam) {
   for (let i = 0; i < T.length; i += 3) {
     const a = T[i] * 3, b = T[i + 1] * 3, c = T[i + 2] * 3;
     const ux = (P[b] - P[a]) * sx, uy = (P[b + 1] - P[a + 1]) * sy, uz = (P[b + 2] - P[a + 2]) * sz, vx = (P[c] - P[a]) * sx, vy = (P[c + 1] - P[a + 1]) * sy, vz = (P[c + 2] - P[a + 2]) * sz;
-    sum += Math.sqrt((uy * vz - uz * vy) ** 2 + (uz * vx - ux * vz) ** 2 + (ux * vy - uy * vx) ** 2) / 2;
+    const p = uy * vz - uz * vy, q = uz * vx - ux * vz, r = ux * vy - uy * vx;
+    sum += Math.sqrt(p * p + q * q + r * r) / 2;
   }
   return sum;
 }
@@ -97,8 +98,9 @@ function room({ thick, normal: N, kind }, shells, skin, gapXY, gapZ, m) {
  */
 export function spacing(mesh, { dots = DOTS.start, layers = null, budget = budgetFor(dots) }, m = MACHINE) {
   const usually = LAYERS[mesh.kind] ?? LAYERS.relief, more = m.beam === 'y' ? Math.round(m.limitZ / m.limitXY) : 1;
+  const areas = new Map(), area = (xy, z, beam) => { const key = xy + ' ' + z; if (!areas.has(key)) areas.set(key, gapArea(mesh, xy, z, beam)); return areas.get(key); };
   const plan = (m, budget, want, like) => {
-    const xy = m.limitXY * SPARE, z = m.limitZ * SPARE, one = gapArea(mesh, xy, z, m.beam) * FILL;
+    const xy = m.limitXY * SPARE, z = m.limitZ * SPARE, one = area(xy, z, m.beam) * FILL;
     const at = (k) => Math.max(1, Math.min(want, Math.floor(LAYERS.most / k + 1e-6))), deep = (n) => (n > 1 ? n * more : 1);   // wider gaps, fewer layers in the room kept for them
     const laid = (k) => ((one * deep(at(k))) / (k * k)) * room(mesh, deep(at(k)), deepOf(at(k), z * k), xy * k, z * k, m);
     if (like) budget = Math.max(budget, Math.min(MOST, laid(like.k)));      // a thicker skin must not cost the front its dots

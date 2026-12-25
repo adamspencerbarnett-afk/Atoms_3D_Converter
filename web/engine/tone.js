@@ -48,7 +48,8 @@ export const GLSL = /* glsl */ `
     t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
     float share = min(1.0, (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level);
     return (fill < 1.0 ? share * fill : 1.0 - pow(1.0 - share, fill)) * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
-  }`;
+  }
+  bool shows(float rank, float share, vec2 edit) { return rank < edit.x * share + edit.y * min(1.0, fill); }`;
 
 /** A full 3D shape is looked at from all round: its back takes the lamp as its front does, without a seam at the sides. */
 export function bothSides(dots) {
@@ -74,10 +75,13 @@ export function hiddenDots({ count, xyz }, cell, slack) {
   return out;
 }
 
-/** The dots that show: indices into the laid set. */
+/** The dots that show: indices into the laid set. `edit`: what was changed by hand (edit.js); GLSL has the same rule in `shows`. */
 export function shown(dots, s) {
-  const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden, mark: K } = dots;
+  const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden, mark: K, edit: E } = dots, full = Math.min(1, u.fill);
   let n = 0;
-  for (let i = 0; i < dots.count; i++) if (rank[i] < density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 2] / 127 : 0, K ? K[i * 2 + 1] / 127 : 0)) out[n++] = i;
+  for (let i = 0; i < dots.count; i++) {
+    const share = density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 2] / 127 : 0, K ? K[i * 2 + 1] / 127 : 0);
+    if (rank[i] < (E ? (E[i * 2] * share + E[i * 2 + 1] * full) / 255 : share)) out[n++] = i;
+  }
   return out.slice(0, n);
 }

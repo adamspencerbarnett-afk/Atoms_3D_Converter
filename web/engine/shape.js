@@ -67,15 +67,12 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
   // Where one part stands in front of another the grid would stretch a wall between them: leave those triangles out.
   const cliff = Math.max(5 * px * step, 0.02 * depth), T = new Uint32Array(W * H * 6);
   let t = 0;
-  const face = (a, b, c) => {
-    if (a < 0 || b < 0 || c < 0) return;
-    const za = P[a * 3 + 2], zb = P[b * 3 + 2], zc = P[c * 3 + 2];
-    if (Math.max(za, zb, zc) - Math.min(za, zb, zc) > cliff) return;
-    T[t++] = a; T[t++] = b; T[t++] = c;
-  };
-  for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
-    const a = id[j * W + i], b = id[j * W + i + 1], c = id[(j + 1) * W + i], d = id[(j + 1) * W + i + 1];
-    face(a, c, b); face(b, c, d);
+  for (let j = 0; j < H - 1; j++) for (let k = j * W, end = k + W - 1; k < end; k++) {
+    const a = id[k], b = id[k + 1], c = id[k + W], d = id[k + W + 1];
+    if (b < 0 || c < 0) continue;                             // both triangles of the square need them
+    const zb = P[b * 3 + 2], zc = P[c * 3 + 2], lo = zb < zc ? zb : zc, hi = zb < zc ? zc : zb;
+    if (a >= 0) { const z = P[a * 3 + 2]; if ((z > hi ? z : hi) - (z < lo ? z : lo) <= cliff) { T[t++] = a; T[t++] = c; T[t++] = b; } }
+    if (d >= 0) { const z = P[d * 3 + 2]; if ((z > hi ? z : hi) - (z < lo ? z : lo) <= cliff) { T[t++] = b; T[t++] = c; T[t++] = d; } }
   }
   const position = P.slice(0, n * 3), index = T.slice(0, t);
   return { position, index, normal: normals(position, index), lum: L.slice(0, n), mark: marks && marks.slice(0, n * 2), extent: shapeSize(shape, { size, depth, width }) };
@@ -83,9 +80,16 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
 
 function placeSolid(shape, { size, width = 1, deep = 1 }) {
   const k = size / Math.max(shape.extent[0], shape.extent[1]), by = [k * width, k, k * deep], thin = k * Math.min(1, width, deep);
-  const position = Float32Array.from(shape.position, (v, i) => v * by[i % 3]), lum = Float32Array.from(shape.light, (v) => v / 255);
-  const thick = shape.thick && Float32Array.from(shape.thick, (v) => (v / 65535) * thin);   // stored as a share of the longest side
-  return { position, index: shape.index, normal: normals(position, shape.index), lum, thick, mark: shape.mark && Float32Array.from(shape.mark, (v) => v / 127), extent: shapeSize(shape, { size, width, deep }) };
+  const position = new Float32Array(shape.position), [kx, ky, kz] = by;
+  for (let i = 0; i < position.length; i += 3) { position[i] *= kx; position[i + 1] *= ky; position[i + 2] *= kz; }
+  const thick = shape.thick && part(shape.thick, 65535, thin);   // stored as a share of the longest side
+  return { position, index: shape.index, normal: normals(position, shape.index), lum: part(shape.light, 255), thick, mark: shape.mark && part(shape.mark, 127), extent: shapeSize(shape, { size, width, deep }) };
+}
+/** Whole numbers stored as shares of `all` -> the shares, times `k`. */
+function part(from, all, k = 1) {
+  const out = new Float32Array(from.length);
+  for (let i = 0; i < out.length; i++) out[i] = (from[i] / all) * k;
+  return out;
 }
 
 export function normals(P, T) {
@@ -94,11 +98,11 @@ export function normals(P, T) {
     const a = T[i] * 3, b = T[i + 1] * 3, c = T[i + 2] * 3;
     const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
     const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const v of [a, b, c]) { N[v] += x; N[v + 1] += y; N[v + 2] += z; }
+    N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
   }
   for (let i = 0; i < N.length; i += 3) {
-    const l = Math.sqrt(N[i] ** 2 + N[i + 1] ** 2 + N[i + 2] ** 2) || 1;
-    N[i] /= l; N[i + 1] /= l; N[i + 2] /= l;
+    const x = N[i], y = N[i + 1], z = N[i + 2], l = Math.sqrt(x * x + y * y + z * z) || 1;
+    N[i] = x / l; N[i + 1] = y / l; N[i + 2] = z / l;
   }
   return N;
 }

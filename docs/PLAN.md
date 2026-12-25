@@ -11,6 +11,7 @@ One screen. The crystal fills it; controls sit around it.
 2. **Look.** The dots glow inside a glass block that can be turned.
 3. **Adjust**, if wanted: Size, Width, Depth, Crystal, Dot count, Contrast, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
    Clothing and texture, Folds and edges, Dark parts, Fade the back. Each says in a few words what it does.
+   **Erase** and **Add dots** change single places of the figure by hand.
 4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
 
 Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, wall margin, how the crystal lies,
@@ -83,9 +84,36 @@ correct a side. The relief of the front appears first; full 3D follows from all 
    takes dots away from a safe set, so no light setting can make it unsafe.** It is also just a comparison per dot, so
    the graphics card does it live.
 4. A new size or depth lays all dots again. While a slider moves, the picture is only scaled on screen; on release the
-   real dots are laid (measured: 3.6 s for 479,000 dots).
+   real dots are laid.
 5. `checkDots` measures the exported dots again with its own search: closest pair, distance to the glass, dots that
    are not numbers, dots cut off. A failed check blocks the export.
+
+### Fast (`dots.js`, `crew.js`, `hand.js`)
+- A large surface is cut into up to 24 strips of about the same area. Each pass fills every other strip at the same time, then the strips between
+  them, which keep clear of what their neighbours have. The strips depend on the surface alone, so every computer makes the same dots.
+- The engine spreads the strips over up to 12 threads. Without them (an old browser, a small computer) it does the work alone, with the same dots.
+- A newer wish stops the one being laid. The surface is kept while only the dots or the skin change. The dots are shown while the check still runs.
+- Measured on one computer (Xeon E5-2699 v4, Chromium), from a changed size to checked dots:
+
+| Model | Before | Now |
+|---|---|---|
+| Portrait, 50 mm, 143,000 dots | 2.7 s | 0.8 s |
+| Full 3D robot, 50 mm, 162,000 dots | 3.8 s | 0.8 s |
+| Full 3D robot, 80 mm, 5 layers, 424,000 dots | 14 s | 2.5 s |
+
+- The new laying gives as many dots as the old one within 0.2 %, the same share in each layer, no pair too close, and no border that shows
+  (`tests/strips.test.mjs`). The other formulas give the same numbers to the last bit.
+
+### By hand: Erase and Add dots (`edit.js`, `brush.js`)
+- A stroke places no dot. It changes how many of the dots that are laid already show where it passes: Erase takes the set percentage of them away,
+  Add dots fills that percentage of the places that are still free. So the gaps hold, added dots are only on the model and in the layers of its skin,
+  and nothing can be drawn in the empty glass. Strokes over the same place add up.
+- Dragging on the figure, or up to 40 pixels beside it, draws. Farther out it turns the crystal, so no separate button for turning is needed.
+- On release every gap is measured again and a small window says so.
+- Only the near side of a full 3D figure is touched. Where it is erased, a second stroke reaches the back that is seen through the hole. A relief has
+  no far side: the circle takes all of it.
+- A stroke remembers the view it was drawn in, so it stays on the same place of the model when size, width, depth or skin change. A new shape starts
+  without strokes.
 
 ### Automatic spacing (`auto.js`)
 - Safe limits (`SAFE`), across / along the beam / to the glass: older green laser 0.09 / 0.27 / 4 mm, newer UV laser 0.07 / 0.14 / 3 mm
@@ -117,7 +145,7 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 | Knob | What it does | How |
 |---|---|---|
 | **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
-| **Contrast** | light and dark parts further apart | the slope of the tone curve |
+| **Contrast** | light and dark parts further apart, -200 to 300 | the slope of the tone curve. Past 200 contours get clearer still, and the lightest parts lose their fine marks |
 | **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
 | **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 8, from the surface in. The gaps stay, so every number is safe |
 | **Clothing and texture** | patterns, seams, hair, eyes | is this spot lighter or darker than what is around it **in the picture** |
@@ -127,6 +155,7 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 - The old Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
 - Texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
 - A green mark under each slider is its default. A changed setting gets an arrow back to it, and "Reset all to defaults" brings back everything, the safe limits too.
+- Whatever takes longer than a blink shows a bar with what is being done and how far it is.
 - Red is only on Dot count, because it is the only slider that can go past the safe limits. Under Machine, a gap below them turns red.
 - The white "ghost" look is Dot count past the red line. It is a look past the safe limits, so the page, the setup sheet and the file name say so.
 - Dot count stops filling the shadows early: a figure with every dot lit is a flat white shape with no face.

@@ -3,6 +3,7 @@
 // (picture) and the server (shapes).
 import { Stage } from './stage.js';
 import { lightControls } from './light.js';
+import { Brush } from './brush.js';
 import { MACHINE, SAFE, DOTS, PLANE, safeFor, held as keep, past, pressed, budgetFor, fillFor, LAYERS, blocksFor, largest, blockFor, maxSize } from './engine/auto.js';
 import { shapeSize, loadShape } from './engine/shape.js';
 import { PROMPTS, USES } from './prompts.js';
@@ -29,7 +30,7 @@ const $ = (id) => document.getElementById(id);
 // `layers`: null = the usual skin for this kind of shape. `brightness` evens out dark and light pictures; it is set once, from the picture, and has no control of its own.
 const START = { size: 50, depth: 0.38, width: 1, deep: 1, block: 'auto', dots: DOTS.start, contrast: 1, sculpt: 1, light: [-0.4, 0.5], layers: null, texture: 0.5, folds: 0.5, dark: 0, brightness: 0 };
 const state = {
-  id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, count: 0, check: null,
+  id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, check: null, edits: [], lit: 0,      // edits: the strokes of Erase and Add dots, oldest first
   set: { ...START }, start: { ...START }, machine: known(stored('machine', {})), status: { solid: false }, turn: 0,
 };
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
@@ -42,9 +43,25 @@ const mm = (v) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : 
 const blockName = (b) => b.map(mm).join(' × ') + ' mm';
 let toastTimer;
 function toast(text, good = false) { $('toast').textContent = text; $('toast').classList.toggle('good', good); $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 9000); }
-function busy(text, share) {
-  $('busy').hidden = !text;
-  if (text) { $('busy').firstElementChild.textContent = text; $('busy').querySelector('b').style.width = `${Math.round((share || 0) * 100)}%`; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** The bar that says what is being worked on and how far it is. '' puts it away. */
+let card = 0, cardSince = 0;
+function busy(text, share = 0, { more = '', good = false } = {}) {
+  const e = $('busy'), pct = `${Math.round(share * 100)}%`;
+  card++;
+  if (text && e.hidden) cardSince = performance.now();
+  e.hidden = !text;
+  if (!text) return;
+  e.firstElementChild.textContent = text; e.firstElementChild.dataset.share = good ? '' : pct;
+  e.querySelector('small').textContent = more; e.querySelector('b').style.width = pct; e.classList.toggle('good', good);
+}
+/** Puts the bar away, but not before it could be read. `last`: a stroke is done, { more: what to say about it }. */
+async function unbusy(least, last) {
+  let n = card;
+  await sleep(least - (performance.now() - cardSince));
+  if (n !== card) return;                                     // it is about something else by now
+  if (last) { busy('Dot spacing is safe', 1, { good: true, more: last.more }); n = card; await sleep(last.more ? 3200 : 900); }
+  if (n === card) busy('');
 }
 async function api(path, body, raw) {
   let r;
@@ -97,6 +114,7 @@ function look() {
   $('h-slice').hidden = way !== 'slice';
   $('h-view').hidden = way === 'slice';
   if (p?.gapXY) stage.setLook(way, 5 * p.gapXY, 1 + p.skin);
+  paintTools();
 }
 lightControls($('light'), stage);
 for (const r of document.querySelectorAll('[name=look]')) r.addEventListener('change', look);
@@ -109,38 +127,42 @@ async function lay({ play = false, draft = true } = {}) {
   layDone = false;
   safe('wait', 'Laying dots…');
   $('b-save').disabled = true;
-  const set = { ...s }, wish = { ...form(), block: s.block, dots: s.dots, layers: s.layers, set };
+  document.body.classList.add('busy');
+  brush.cancel();
+  const set = { ...s }, wish = { ...form(), block: s.block, dots: s.dots, layers: s.layers, set }, edits = state.edits.slice();
+  let now = ['Laying dots', 0.03], shown = !$('busy').hidden;
+  const soon = setTimeout(() => { shown = true; if (no === layNo) busy(...now); }, 120);      // quick answers need no bar
+  const put = (d) => {
+    const first = !stage.points.visible;
+    state.plan = d.plan;
+    stage.setTone(tone());
+    stage.setBlock(d.plan.block, first && !play);
+    stage.setDots(d.dots, play && !d.draft);
+    stage.points.visible = true;
+    laidFor = d.draft ? wish : { ...wish, key: wishOf(set, d.plan.need) };
+    look();
+    restretch();
+    labels(d.plan.block);
+    brush.fit({ frame: { extent: d.extent, shift: d.plan.shift }, gap: d.plan.gapXY, deep: state.shape.kind === 'solid' ? 1 + d.plan.skin : Infinity });
+  };
   try {
-    const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play }, (d) => {
+    const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play, edits }, (d) => {
       if (no !== layNo) return;
-      if (d.draft) {
-        state.plan = d.plan;
-        stage.setTone(tone());
-        if (d.plan.block) { stage.setBlock(d.plan.block, !stage.points.visible); labels(d.plan.block); }
-        stage.setDots(d.dots, false);
-        look();
-        stage.points.visible = true;
-        laidFor = wish;
-        stage.stretch(1, 1, 1);
-        restretch();
-      } else if (d.share) safe('wait', `Laying dots… ${Math.round(d.share * 100)} %`);
+      if (d.dots) put(d); else { now = [d.step, d.share]; if (shown) busy(...now); }
     });
     if (r.skipped || no !== layNo) return;
     state.plan = r.plan;
-    stage.setTone(tone());
     if (!r.plan.block) { safe('bad', 'This size does not fit the largest crystal.'); return; }
-    laidFor = { ...wish, key: wishOf(set, r.plan.need) };
-    stage.setBlock(r.plan.block);
-    stage.setDots(r.dots, play);
-    look();
-    restretch();
-    state.count = r.dots.count;
     state.check = r.check;
-    labels(r.plan.block);
     layDone = true;
     readings();
+    if (shown) busy('Counting', 0.97);
     await count();
-  } catch (e) { if (no === layNo) { safe('bad', 'The dots could not be laid.'); toast(e.message); } }
+    if (edits.length !== state.edits.length || edits.some((e, i) => e !== state.edits[i])) respace();
+  } catch (e) { if (no === layNo) { safe('bad', 'The dots could not be laid.'); toast(e.message); } } finally {
+    clearTimeout(soon);
+    if (no === layNo) { document.body.classList.remove('busy'); if (shown && !spacing) unbusy(500); }
+  }
 }
 /** If a slider moved on while dots were being laid, show the old ones stretched to the new size. */
 function restretch() {
@@ -157,6 +179,7 @@ async function count() {
     stale = false;
     const r = await engine('count', { tone: tone() });
     if (!layDone) break;                                      // new dots are on their way: they are counted when they come
+    state.lit = r.shown;
     $('g-count').textContent = $('o-dots').textContent = r.shown.toLocaleString('en');
   } while (stale);
   counting = false;
@@ -174,6 +197,7 @@ function readings() {
   else safe(good ? 'ok' : 'bad', !good ? 'Not safe. Use a smaller size.' : 'Dots keep the safe gap.' + (state.set.size < 25 ? ' Fine features will be lost this small.' : p.faint ? ' This size will look faint.' + (state.set.dots < DOTS.safe ? ' Raise Dot count.' : '') : p.widened ? ' Gaps widened for this size.' : ''));
   $('b-save').disabled = !good;
   paintDots();
+  return good;
 }
 /** What the Dot count means where it stands now. */
 function paintDots() {
@@ -192,6 +216,84 @@ function paintDots() {
   $('n-layers').textContent = `${n === 1 ? 'Only the surface.' : !sure ? 'From the surface in.' : state.kind === 'solid' ? `Parts under ${mm(2 * state.plan.skin)} mm thick fill up.` : `${state.plan.skin.toFixed(1)} mm deep.`} Fewer: sharper. More: whiter, softer. Always safe.`;
 }
 function labels(b) { $('l-width').textContent = `${mm(b[0])} mm`; $('l-height').textContent = `${mm(b[1])} mm`; $('l-depth').textContent = `${mm(b[2])} mm`; }
+
+// ------------------------------------------------------------------------------------------------ changes by hand
+const brush = new Brush(stage, $('brush'), {
+  ready: () => settled() && !stage.playing,
+  done: (stroke) => { state.edits.push(stroke); respace(); },
+  size: (d) => { $('o-ring').textContent = `${d < 9.95 ? d.toFixed(1) : Math.round(d)} mm`; },
+});
+/** The strokes go to the engine, which checks every gap again. One question at a time; what is drawn meanwhile is asked next. */
+let spacing = false, again = false, told = false;
+async function respace() {
+  paintTools();
+  if (!settled()) return;                                     // dots are being laid: the strokes follow right after
+  if (spacing) { again = true; return; }
+  const tell = (share) => busy('Adjusting dot spacing…', share, { more: 'So that no two dots are too close.' });
+  spacing = true;
+  safe('wait', 'Adjusting dot spacing…');
+  $('b-save').disabled = true;
+  tell(0.15);
+  cardSince = performance.now();
+  const no = layNo, before = state.lit;
+  let fine = null;
+  try {
+    do {
+      again = false;
+      const r = await engine('edit', { edits: state.edits.slice() }, (d) => { if (no === layNo) tell(d.share); });
+      await brush.idle();                                     // never change the dots under a stroke that is being drawn
+      if (no !== layNo || r.skipped) break;
+      if (again) continue;
+      stage.setEdit(r.edit);
+      state.check = r.check;
+      tell(1);
+      fine = readings() && {};
+      await count();
+    } while (again);
+  } catch (e) { toast(e.message); }
+  spacing = false;
+  const one = state.edits.at(-1);
+  if (fine && one?.mode === 'add' && state.lit === before) fine.more = one.amount === 1 ? 'It is full here: more dots would be too close.' : 'Hardly any room is left here. A higher percentage fills it up.';
+  if (fine && !told && one?.mode === 'erase' && one.amount === 1 && !one.slab && state.shape.kind === 'solid') { told = true; fine.more = 'What you see there now is the back of the figure. Erase again to remove it too.'; }
+  if (no === layNo) unbusy(900, fine);
+}
+const TOOLS = [...document.querySelectorAll('[data-tool]')].map((box) => ({ box, name: box.dataset.tool, button: box.querySelector('button'), share: box.querySelector('input') }));
+/** 'erase', 'add' or '' for none: dragging turns the crystal again. */
+function pick(tool) { brush.use(tool || null); paintTools(); }
+function paintTools() {
+  for (const { box, name, button, share } of TOOLS) {
+    const on = brush.mode === name;
+    box.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', on);
+    share.style.setProperty('--at', `${((share.value - share.min) / (share.max - share.min)) * 100}%`);
+    box.querySelector('output').textContent = `${share.value}%`;
+    if (on) brush.amount = share.value / 100;
+  }
+  $('t-undo').disabled = $('t-clear').disabled = !state.edits.length;
+  brush.px = 8 * 50 ** $('t-size').value;                     // 8 to 400 pixels
+  $('t-size').style.setProperty('--at', `${$('t-size').value * 100}%`);
+  const [mouse, touch, rest] = $('h-view').childNodes, add = brush.mode === 'add';
+  mouse.textContent = brush.mode ? `Drag on the figure to ${add ? 'add dots' : 'erase'}, beside it to turn. Right-drag moves, wheel zooms. Click ${add ? 'Add dots' : 'Erase'} again to stop.` : 'Drag to turn, right-drag to move, wheel to zoom.';
+  touch.textContent = brush.mode ? `One finger on the figure ${add ? 'adds dots' : 'erases'}, beside it turns. Two fingers move and zoom.` : 'One finger turns, two fingers move and zoom.';
+  rest.textContent = brush.mode ? '' : ' The view never changes the file.';
+}
+const phone = matchMedia('(max-width: 820px)'), seat = () => (phone.matches ? $('look').after($('tools')) : $('advanced').before($('tools')));      // on a phone right under the crystal
+phone.addEventListener('change', seat);
+seat();
+const undoStroke = () => { if (!state.edits.length || brush.stroke) return; state.edits.pop(); respace(); };
+const resize = () => { paintTools(); brush.show(); };
+for (const { name, button, share } of TOOLS) {
+  button.addEventListener('click', () => pick(brush.mode === name ? '' : name));
+  for (const does of ['pointerdown', 'input']) share.addEventListener(does, () => pick(name));      // touching its slider picks the tool
+}
+$('t-size').addEventListener('input', resize);
+$('t-undo').addEventListener('click', undoStroke);
+$('t-clear').addEventListener('click', () => { state.edits = []; respace(); });
+addEventListener('keydown', (e) => {
+  if (!state.shape || document.querySelector('dialog[open]') || e.target.matches('input[type=text], input[type=number], textarea')) return;
+  if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); undoStroke(); } else if (e.key === 'Escape' && brush.mode) pick('');
+  else if ((e.key === '[' || e.key === ']') && brush.mode) { $('t-size').value = +$('t-size').value + (e.key === ']' ? 0.05 : -0.05); resize(); }
+});
 
 // ------------------------------------------------------------------------------------------------ the controls
 function limits() {
@@ -356,7 +458,9 @@ async function open(files) {
 function enter(first) {
   document.body.classList.remove('empty');
   document.body.classList.add('ready');
-  for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'photo']) $(k).hidden = false;
+  for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'photo', 'tools']) $(k).hidden = false;
+  if (first) state.edits = [];
+  pick('');
   $('drop').hidden = true;
   if (first) scrollTo(0, 0);                                  // on a phone the crystal is above the controls
   stage.idle = false;
@@ -382,17 +486,16 @@ async function build(first = false) {
       if (j.state === 'running') busy(j.step, j.share);
     } while (j.state === 'running');
     if (j.state === 'failed') throw new Error(j.error);
-    busy('Laying the dots', 1);
+    busy('Reading the shape', 1);
     const buffer = await (await api(j.shape)).arrayBuffer();
     if (turn !== state.turn) return;
     state.shape = await engine('shape', { buffer }, null, [buffer]);
     state.views = state.shape.views || [];
+    if (state.edits.length) { state.edits = []; paintTools(); toast('This is a new shape, so what you drew by hand is gone.', true); }
     laidFor = null;
     if (first) Object.assign(state.set, fromPicture(state.shape.facts));
     if (first) state.start = { ...state.set };
-    stage.points.visible = true;
     await change({}, { play: true });
-    busy('');
     if (state.kind === 'solid' && turn === state.turn) note('');
     if (first && turn === state.turn && state.kind === 'relief' && state.views.length > 1) allRound();
   } catch (e) {
@@ -482,14 +585,10 @@ async function example(name) {
     const buffer = await loadShape(`example/${name}.bin`);
     if (turn !== state.turn) return;
     state.shape = await engine('shape', { buffer }, null, [buffer]);
-    const quick = lay({ draft: true });                       // a thin version at once, the real dots right behind it
     limits();
     paint();
-    busy('');
-    await quick;
-    stage.points.visible = true;
-  } catch (e) { stage.scan(false); toast(e.message); }
-  if (turn === state.turn) busy('');
+    await lay();
+  } catch (e) { stage.scan(false); toast(e.message); if (turn === state.turn) busy(''); }
 }
 for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example));
 

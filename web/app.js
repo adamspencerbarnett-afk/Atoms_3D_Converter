@@ -720,7 +720,7 @@ function enter(o, how) {
     state.objects = []; steps.length = undone.length = 0; now = null; laidFor = null; layNo++; layDone = false; state.good = false;
     document.body.classList.remove('empty', 'busy');
     document.body.classList.add('ready');
-    for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'b-examples', 'objects', 'tools']) $(k).hidden = false;
+    for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'objects', 'tools']) $(k).hidden = false;
     $('drop').hidden = true;
     pick('');
     stage.only([]);
@@ -898,10 +898,6 @@ async function reach(turn) {
 }
 $('file').addEventListener('change', (e) => { open([...e.target.files]); e.target.value = ''; });
 $('b-new').addEventListener('click', () => $('file').click());
-$('b-examples').addEventListener('click', async () => {
-  if (steps.length && !await ask('Leave this crystal?', 'What you have made is only kept if you save the project first.', [['Leave', true]])) return;
-  location.reload();
-});
 addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) document.body.classList.add('over'); });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 // The ready prompts

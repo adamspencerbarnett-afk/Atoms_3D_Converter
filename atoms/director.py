@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 GUIDE = Path(__file__).resolve().parent.parent / "director" / "GUIDE.md"
-NUMBERS = {"size": (15, 145), "depth": (0.08, 0.8), "brightness": (-1, 1), "contrast": (-1, 1), "sculpt": (0, 1),
+NUMBERS = {"size": (15, 145), "depth": (0.08, 0.8), "brightness": (-1, 1), "contrast": (-2, 2), "sculpt": (0, 2),
            "light_x": (-1, 1), "light_y": (-1, 1)}
 CHOICES = {"detail": ("light", "standard", "fine"), "kind": ("relief", "solid")}
 SCHEMA = {
@@ -115,11 +115,11 @@ def ask_builtin(moment: str, context: dict) -> dict:
     now = context.get("settings") if isinstance(context.get("settings"), dict) else {}
     if moment == "start":
         f = context.get("facts") if isinstance(context.get("facts"), dict) else {}
-        mean, spread, dark = (f[k] if isinstance(f.get(k), (int, float)) else d for k, d in (("mean", 0.5), ("spread", 0.27), ("dark", 0.2)))
+        mean = f["mean"] if isinstance(f.get("mean"), (int, float)) else 0.5
         depth = f["depth"] if isinstance(f.get("depth"), (int, float)) else 0.38
         return {"reply": "Settings chosen from the light in your picture.",
-                "settings": {"brightness": max(-0.35, min(0.4, (0.5 - mean) * 0.9)), "contrast": max(-0.2, min(0.45, (0.26 - spread) * 2.5)),
-                             "sculpt": 0.3 + min(0.3, max(0.0, dark - 0.25)), "light_x": -0.4, "light_y": 0.5, "depth": depth}}
+                "settings": {"brightness": max(-0.35, min(0.4, (0.5 - mean) * 0.9)), "contrast": 1.0, "sculpt": 1.0,
+                             "light_x": -0.4, "light_y": 0.5, "depth": depth}}
     if moment == "chat":
         said, out = str(context.get("message") or "").lower(), {}
         unsure = re.search(r"\b(not|don'?t|never|without|keep|but|no)\b", said)     # rules cannot follow a sentence with a twist
@@ -131,7 +131,7 @@ def ask_builtin(moment: str, context: dict) -> dict:
         elif m := re.search(r"(\d{2,3})\s*(mm|millim)", said):
             out["size"] = float(m[1])
         for words, key, step in ((("brighter", "lighter"), "brightness", 0.15), (("darker", "dimmer"), "brightness", -0.15),
-                                 (("more contrast", "sharper", "crisper"), "contrast", 0.15), (("less contrast", "softer"), "contrast", -0.15),
+                                 (("more contrast", "sharper", "crisper"), "contrast", 0.3), (("less contrast", "softer"), "contrast", -0.3),
                                  (("deeper", "more depth", "more 3d"), "depth", 0.08), (("flatter", "less depth"), "depth", -0.08),
                                  (("bigger", "larger"), "size", 10), (("smaller",), "size", -10)):
             if not unsure and any(re.search(rf"\b{w}\b", said) for w in words):

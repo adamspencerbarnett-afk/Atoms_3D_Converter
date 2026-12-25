@@ -332,7 +332,7 @@ def test_built_in_rules():
     assert say("don't make it brighter, keep the size, just 20 mm less deep") == {}
     assert say("brighter", brightness="x") == {"brightness": 0.15}
     dark = director.ask("builtin", "start", [], {"facts": {"mean": 0.2, "spread": 0.15, "dark": 0.6}})["settings"]
-    assert dark["brightness"] > 0.2 and dark["contrast"] > 0.2 and dark["sculpt"] > 0.5
+    assert dark["brightness"] > 0.2 and dark["contrast"] == 1 and dark["sculpt"] == 1
 
 
 def test_a_model_elsewhere_is_refused_and_the_rules_answer():

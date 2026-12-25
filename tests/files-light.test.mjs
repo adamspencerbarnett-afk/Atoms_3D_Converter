@@ -54,9 +54,16 @@ test('fading the back of a full 3D shape thins only what the front hides', () =>
   assert.ok(side(faded, -1) < 0.25 * side(all, -1), `${side(faded, -1)} of ${side(all, -1)} left`);
 });
 test('density stays between 0 and about 1 for any setting', () => {
-  for (const brightness of [-1, 0, 1]) for (const contrast of [-1, 0, 1]) for (const sculpt of [0, 1]) {
+  for (const brightness of [-1, 0, 1]) for (const contrast of [-2, -1, 0, 1, 2]) for (const sculpt of [0, 1, 2]) {
     const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2] });
     for (const lum of [0, 0.5, 1]) { const d = density(lum, 0, 0, 1, u); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
   }
+});
+test('contrast and lamp strength keep working in the doubled half of their range', () => {
+  const at = (lum, nx, set) => density(lum, nx, 0, Math.sqrt(1 - nx * nx), toneUniforms({ brightness: 0, contrast: 0, sculpt: 1, light: [-0.6, 0], ...set }));
+  const step = (set) => at(0.7, -0.6, set) - at(0.7, 0.75, set);                         // the lit side against the shadow side
+  assert.ok(step({ sculpt: 2 }) > step({ sculpt: 1.5 }) && step({ sculpt: 1.5 }) > step({ sculpt: 1 }) && step({ sculpt: 1 }) > step({ sculpt: 0 }));
+  const flat = (contrast) => at(0.6, 0, { sculpt: 0, contrast }) - at(0.3, 0, { sculpt: 0, contrast });
+  for (const [a, b] of [[-2, -1], [-1, 0], [0, 1], [1, 2]]) assert.ok(flat(b) > flat(a) && flat(a) > 0, `${a}: ${flat(a)}, ${b}: ${flat(b)}`);
 });
 test('the shape file reader refuses other files', () => { assert.throws(() => parseShape(new ArrayBuffer(64)), /not a shape/); });

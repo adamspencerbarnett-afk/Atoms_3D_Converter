@@ -6,7 +6,7 @@
 export const FLOOR = 0.045;                                   // dark hair and shadows keep a faint trace of their shape
 
 /**
- * s: { brightness -1..1, contrast -1..1, sculpt 0..1 (0 = the photo's own light, 1 = the lamp only), light [x, y],
+ * s: { brightness -1..1, contrast -2..2, sculpt 0..2 (0 = the photo's own light, 1 = the lamp, 2 = a harder lamp), light [x, y],
  *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
  *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
  *      steep walls are thinned, for shapes seen from all sides (edge-on, their dots pile up into a bright outline);
@@ -16,13 +16,14 @@ export function toneUniforms(s) {
   let [x, y] = s.light;
   const r = Math.hypot(x, y);
   if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
-  return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : 1 + 0.75 * s.contrast, lift: 0.45 * s.brightness, level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
+  return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness, level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
 }
 
 export function density(lum, nx, ny, nz, u, hid = 0) {
   const d = Math.max(0, (nx * u.lamp[0] + ny * u.lamp[1] + nz * u.lamp[2]) * 0.6 + 0.4);
-  const shade = 0.12 + 0.98 * d * d;
-  let t = lum * (1 - u.sculpt + u.sculpt * shade) + u.sculpt * u.sculpt * (0.8 - lum) * shade * 0.6;
+  const mix = Math.min(1, u.sculpt), hard = Math.max(0, u.sculpt - 1), soft = 0.12 + 0.98 * d * d;
+  const shade = Math.max(0, soft + hard * (soft - 0.8));      // past 1 the lit side gets brighter and the shadows deeper
+  let t = lum * (1 - mix + mix * shade) + mix * mix * (0.8 - lum) * shade * 0.6;
   t = Math.min(1, Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift));
   return (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level * (1 - u.limb * (1 - Math.abs(nz))) * (1 - u.rear * hid);
 }
@@ -31,8 +32,9 @@ export const GLSL = /* glsl */ `
   uniform vec3 lamp; uniform float sculpt, gain, lift, level, curve, limb, rear;
   float density(float lum, vec3 n, float hid) {
     float d = max(0.0, dot(n, lamp) * 0.6 + 0.4);
-    float shade = 0.12 + 0.98 * d * d;
-    float t = lum * (1.0 - sculpt + sculpt * shade) + sculpt * sculpt * (0.8 - lum) * shade * 0.6;
+    float mx = min(1.0, sculpt), hard = max(0.0, sculpt - 1.0), soft = 0.12 + 0.98 * d * d;
+    float shade = max(0.0, soft + hard * (soft - 0.8));
+    float t = lum * (1.0 - mx + mx * shade) + mx * mx * (0.8 - lum) * shade * 0.6;
     t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
     return (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
   }`;

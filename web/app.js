@@ -25,7 +25,7 @@ function holdOn() {
 if (!SITE) holdOn();
 
 const $ = (id) => document.getElementById(id);
-const START = { size: 50, depth: 0.38, brightness: 0, contrast: 0, sculpt: 0.3, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
+const START = { size: 50, depth: 0.38, brightness: 0, contrast: 1, sculpt: 1, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
 const state = {
   id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, count: 0, check: null,
   set: { ...START }, machine: { ...MACHINE, ...stored('machine', {}) }, provider: stored('provider', null), local: stored('local', null),
@@ -161,7 +161,7 @@ function paint() {
   $('depth').value = s.depth; $('o-depth').textContent = `${mm(depthMm())} mm`;
   $('brightness').value = s.brightness; $('o-brightness').textContent = pct(s.brightness);
   $('contrast').value = s.contrast; $('o-contrast').textContent = pct(s.contrast);
-  $('sculpt').value = s.sculpt; $('o-sculpt').textContent = `${Math.round(s.sculpt * 100)} %`;
+  $('sculpt').value = s.sculpt; $('o-sculpt').textContent = Math.round(s.sculpt * 100);
   $('detail').value = s.detail;
   const key = Array.isArray(s.block) ? s.block.join('x') : 'auto', list = $('block');
   if (![...list.options].some((o) => o.value === key)) list.add(new Option(blockName(s.block), key));

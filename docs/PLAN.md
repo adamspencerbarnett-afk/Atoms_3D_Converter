@@ -9,7 +9,7 @@ One screen. The crystal fills it; controls sit around it.
 
 1. **Drop a picture.** The app cuts out the subject and builds the shape (relief: seconds; full 3D: minutes).
 2. **Look.** The dots glow inside a glass block that can be turned.
-3. **Adjust**, if wanted: Size, Depth, Crystal, Light direction, Brightness (four more under "More"). Or tell the director:
+3. **Adjust**, if wanted: Size, Depth, Crystal, Light direction, Brightness, Contrast, Lamp strength, Detail. Or tell the director:
    "make the face brighter", "fit a 50 x 80 block".
 4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
 
@@ -147,7 +147,7 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | STL has no checked dots | removed |
 | Broken meshes hang the engine | such spots are skipped; bad numbers and cut-off dots fail the check |
 | Uploads could start Ghostscript | fixed list of picture formats; pictures deleted when the app stops |
-| Ten controls | five shown, four under "More" |
+| Ten controls | all shown, in one column (the user's wish: contrast and lamp strength matter as much as the rest) |
 | Leave full 3D out | kept, as an optional install: it was asked for, and runs separately |
 
 ## 10. Next: layered scenes

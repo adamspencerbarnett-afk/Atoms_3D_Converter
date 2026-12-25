@@ -53,14 +53,15 @@ export class Stage {
           float d = spot * px / -mv.z, size = max(d, 1.5);          // real size on screen, never under 1.5 pixels
           float level = mix(span.x, span.y, reveal);               // the laser works from the back to the front
           vec3 m = mix(n, vec3(n.x * eye.y - n.z * eye.x, n.y, n.x * eye.x + n.z * eye.y), solid);   // a solid figure is lit from where you stand
-          float share = density(lum, m, hid * (1.0 - solid));
+          float share = density(lum, m, hid * (1.0 - solid)), seen = 1.0;
           if (solid > 0.5) {
             vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5, r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
-            share *= 1.0 - 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
+            seen = 1.0 - 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
           }
-          bool on = share > 0.0001 && rank < share && position.z <= level + 0.001;
+          if (solid > 0.5) seen *= smoothstep(0.0, 0.12, (share - rank) / max(share, 0.001));   // its light moves with you: dots fade in and out, never blink
+          bool on = seen > 0.01 && rank < share && position.z <= level + 0.001;
           hot = reveal < 1.0 ? smoothstep(1.6, 0.0, level - position.z) : 0.0;
-          a = min(1.0, (d * d) / (size * size));                   // a dot drawn larger is drawn fainter: zoom keeps the brightness
+          a = seen * min(1.0, (d * d) / (size * size));                   // a dot drawn larger is drawn fainter: zoom keeps the brightness
           gl_PointSize = on ? size : 0.0;
           if (!on) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
@@ -345,8 +346,9 @@ function glass(side, strength) {
         vec3 flat_ = abs(m);
         float bevel = 1.0 - smoothstep(0.965, 0.999, max(flat_.x, max(flat_.y, flat_.z)));   // the polished edges catch the light
         float sky = 0.5 + 0.5 * r.y;
-        vec3 c = vec3(0.80, 1.0, 0.95) * (0.006 + 0.10 * edge + light * (0.03 + 0.9 * edge + 0.5 * bevel) + bevel * (0.05 + 0.16 * sky * sky));
-        gl_FragColor = vec4(c * strength, 1.0);
+        // only the polished edges mirror the lamps: on a flat side a lamp would light the whole side at once and flash as the block turns
+        vec3 c = vec3(0.80, 1.0, 0.95) * (0.012 + 0.10 * edge + bevel * (light * (0.5 + 0.9 * edge) + 0.05 + 0.16 * sky * sky));
+        gl_FragColor = vec4(c * strength * smoothstep(40.0, 150.0, distance(cameraPosition, p)), 1.0);   // zoomed in, the near glass would sweep across the view
       }` });
 }
 

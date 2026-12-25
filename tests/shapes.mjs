@@ -2,7 +2,7 @@
 // Shapes and helpers the engine tests share.
 import { layDots } from '../web/engine/dots.js';
 import { placeShape } from '../web/engine/shape.js';
-import { MACHINE, planDots } from '../web/engine/auto.js';
+import { MACHINE, planDots, pressed } from '../web/engine/auto.js';
 
 /** A face-like bump with a light and a dark half, as the server would send it. */
 export function bump(G = 512) {
@@ -24,12 +24,12 @@ export function ball(r = 0.5, n = 90) {
 export function make(shape, set, machine = MACHINE) {
   const mesh = placeShape(shape, { size: set.size, depth: set.size * 0.38, width: set.width, deep: set.deep, gap: machine.limitXY * 1.1 });
   mesh.kind = shape.kind;
-  const plan = planDots(mesh, { detail: 'light', block: 'auto', ...set }, machine);
+  const plan = planDots(mesh, { budget: 300000, block: 'auto', ...set }, machine);      // a small budget: quick tests
   if (!plan.block) return { mesh, plan };
   if (plan.shift) for (let i = 2; i < mesh.position.length; i += 3) mesh.position[i] += plan.shift;
   return { mesh, plan, dots: layDots(mesh, { ...plan, seed: 7 }) };
 }
-export const limits = (m) => ({ gapXY: m.limitXY, gapZ: m.limitZ, beam: m.beam });
+export const limits = (m, dots) => { const p = pressed(m, dots); return { gapXY: p.limitXY, gapZ: p.limitZ, beam: m.beam }; };
 /** The rule in its plainest form: every pair, no search structure. */
 export function slowPairs(xyz, o) {
   let bad = 0;

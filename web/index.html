@@ -11,7 +11,7 @@
 <body>
 <!-- The crystal -->
 <div id="stage">
-  <canvas id="view" aria-label="The crystal. Drag to turn it."></canvas>
+  <canvas id="view" tabindex="0" aria-label="The crystal. Drag to turn it, drag with the right button or use the arrow keys to move it, use the wheel to zoom."></canvas>
   <div id="labels" aria-hidden="true"><span id="l-width"></span><span id="l-height"></span><span id="l-depth"></span></div>
 </div>
 
@@ -59,7 +59,7 @@
     </div>
     <div class="light" id="light" role="group" aria-label="Light under the crystal"></div>
   </div>
-  <p class="hint">View only. These never change the file.</p>
+  <p class="hint"><span class="mouse">Drag to turn, right-drag to move, wheel to zoom.</span><span class="touch">One finger turns, two fingers move and zoom.</span> The view never changes the file. <button id="b-home" hidden>Whole crystal</button></p>
 </section>
 
 <!-- Controls -->
@@ -79,32 +79,34 @@
     <div class="field" id="f-depth" title="Front to back"><label for="depth">Depth</label><output id="o-depth"></output><input id="depth" type="range" min="0.08" max="0.8" step="0.01"></div>
     <div class="field" id="f-deep" title="Front to back. The middle is the true depth" hidden><label for="deep">Depth</label><output id="o-deep"></output><input id="deep" type="range" min="-1" max="1" step="0.01"></div>
   </div>
-  <div class="pair more-left">
-    <div class="field"><label for="block">Crystal, mm</label><select id="block"></select></div>
-    <div class="field"><label for="detail">Detail</label><select id="detail"><option value="light">Light</option><option value="standard">Standard</option><option value="fine">Fine</option></select></div>
-  </div>
+  <div class="field row"><label for="block">Crystal, mm</label><select id="block"></select></div>
+
+  <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
+  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="2" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Higher: light and dark parts stand further apart.</small></div>
   <div class="lamp">
-    <div id="pad" role="slider" tabindex="0" aria-label="Light direction. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
-    <div>
-        <div class="field"><label for="brightness">Brightness</label><output id="o-brightness"></output><input id="brightness" type="range" min="-1" max="1" step="0.01"></div>
-      <div class="field"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="2" step="0.01"></div>
-      <div class="field"><label for="sculpt">Lamp strength</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01"></div>
-    </div>
+    <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
+    <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
   </div>
-  <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
   <label class="check"><input type="checkbox" id="cut" checked> Remove background</label>
 </aside>
 
-<figure id="photo" hidden><img alt="Your picture"></figure>
-
-<!-- Director: a local model or the built-in rules choose settings -->
-<section id="director" aria-label="Change it by typing" hidden>
-  <div class="who"><label for="say">Change it by typing</label></div>
-  <p id="where">The same settings as on the right, in words: brighter, softer, deeper, wider, 80 mm.</p>
-  <div class="who" id="f-provider" hidden><label for="provider">Answered by</label><select id="provider"></select></div>
-  <div id="talk" role="log" aria-live="polite"></div>
-  <form id="ask"><input id="say" autocomplete="off" maxlength="600" placeholder="Make it brighter"><button>Change</button></form>
-</section>
+<div id="left">
+  <figure id="photo" hidden><img alt="Your picture"></figure>
+  <p id="note" role="status" hidden></p>
+  <details id="advanced" hidden>
+    <summary>Advanced settings</summary>
+    <div>
+      <label class="check"><input type="checkbox" id="hold"> Keep the safe limits</label>
+      <p id="n-hold" class="hint"></p>
+      <div class="field key"><label for="skin">Skin thickness</label><output id="o-skin"></output><input id="skin" type="range" min="0" max="4" step="0.1" aria-describedby="n-skin"><small id="n-skin">How deep the dots go. Thicker: whiter, softer from the side. Thinner: sharper.</small></div>
+      <div class="field key"><label for="texture">Clothing and texture</label><output id="o-texture"></output><input id="texture" type="range" min="0" max="2" step="0.01" aria-describedby="n-texture"><small id="n-texture">Brings out patterns, seams, hair and eyes from the picture.</small></div>
+      <div class="field key"><label for="folds">Folds and edges</label><output id="o-folds"></output><input id="folds" type="range" min="0" max="2" step="0.01" aria-describedby="n-folds"><small id="n-folds">Brings out creases and edges from the shape.</small></div>
+      <div class="field key"><label for="dark">Dark parts</label><output id="o-dark"></output><input id="dark" type="range" min="-1" max="1" step="0.01" aria-describedby="n-dark"><small id="n-dark">Right: more dots in dark hair and black cloth. Left: clearer glass there.</small></div>
+      <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
+      <button id="b-reset" class="quiet">Back to the start settings</button>
+    </div>
+  </details>
+</div>
 
 <!-- Safety readout and save button -->
 <footer id="gauge" hidden>
@@ -126,9 +128,10 @@
   <h2 id="t-save">Engrave file</h2>
   <p id="s-check"></p>
   <div class="field row"><label for="format">File type</label><select id="format">
-    <option value="ply">PLY points (xTool and most)</option>
-    <option value="xyz">XYZ points (text)</option>
-    <option value="dxf">DXF points (older crystal machines)</option></select></div>
+    <option value="ply">PLY: xTool Studio</option>
+    <option value="stl">STL dots: ComMarker, BSL, RK-CAD</option>
+    <option value="dxf">DXF dots: older crystal machines, EzCad</option>
+    <option value="xyz">XYZ: plain text, for other programs</option></select></div>
   <pre id="s-sheet"></pre>
   <p class="hint"><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/docs/ENGRAVE.md" target="_blank" rel="noopener">First time? How to test on your laser</a></p>
   <div class="ends"><button id="s-copy" class="quiet">Copy sheet</button><button id="s-save" class="main">Save file</button></div>

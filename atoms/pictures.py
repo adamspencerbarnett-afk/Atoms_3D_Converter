@@ -333,7 +333,7 @@ def subject_box(m: np.ndarray) -> list[float]:
 
 
 def facts(r: dict) -> dict:
-    """What the automatic settings and the director know without looking: the light's average, spread and dark share."""
+    """What the automatic start settings go by: the light's average, spread and dark share."""
     v = r["light"][r["mask"]]
     b = r["box"]
     return {"mean": round(float(v.mean()), 3), "spread": round(float(v.std()), 3), "dark": round(float((v < 0.2).mean()), 3),

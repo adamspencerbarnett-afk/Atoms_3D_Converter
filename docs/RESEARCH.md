@@ -58,7 +58,9 @@ xTool F2 Ultra UV and the ComMarker Omni X. Their dots are smaller, so they are 
 | Cockpit 3D on an xTool F2 Ultra UV | 0.07 mm best; 0.04 mm showed problems and took far longer | 0.07 mm | [FauxHammer](https://www.fauxhammer.com/tutorials/cockpit-3d-how-to-make-and-sell-professional-3d-crystal-portraits-from-photos/) |
 | One photo at 0.03, 0.04, 0.05 and 0.06 mm, same machine | 0.06 mm best; 0.03 mm washed out and "a bit burnt" | 0.04 mm | [L3D Accessories](https://www.l3daccessories.com/blogs/learn/crystal-inner-engraving-xtool-f2-ultra-uv) |
 | Maker of a point cloud converter | 0.06 - 0.07 mm; never under 0.05 mm | never under 0.10 mm along the beam | [Photo2Crystal](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) |
+| Lumepoint, a dot program, in its manual | 0.06 - 0.07 mm | 0.06 - 0.07 mm | [Lumepoint](https://lumepoint-website.vercel.app/api/media/file/Lumepoint_User_Manual_v1.3.pdf) |
 | Patent: dots of 0.035 mm split the glass between them below | 0.07 mm | | [US 6,333,486](https://patents.google.com/patent/US6333486B1/en) |
+| Creality Falcon T1, WeCreat | no safe spacing given | | [Creality](https://wiki.creality.com/en/laser-engraver/falcon-t1/guide-to-parameter-optimization-of-uv-internal-engraving), [WeCreat](https://wecreat.com/blogs/how-to-tutorials/how-to-engrave-glass-and-crystal-with-uv-laser-engraver) |
 
 | Safe limit in the app | Across | Along the beam | To the glass | Rests on |
 |---|---|---|---|---|
@@ -70,8 +72,45 @@ xTool F2 Ultra UV and the ComMarker Omni X. Their dots are smaller, so they are 
 - 3 mm to the glass is Photo2Crystal's figure. xTool asks for [1 - 2 mm on irregular glass](https://support.xtool.com/article/2713).
 - xTool's own tool starts at 0.03 mm and lets the user go [from 0.02 to 2](https://support.xtool.com/article/3007). A default is not a
   safe limit: xTool also says that [too small a point spacing cracks and yellows crystal](https://support.xtool.com/article/4197).
-- Layer height in xTool Studio: FauxHammer sets it equal to the file's layer distance. Whether Studio cuts a point cloud into its own
-  layers is not documented.
+- So the limit is known per **kind** of laser, not per model of printer. Power, lens and glass move it. The test crystal finds it for one machine.
+
+## How very white crystals are made
+Read 2026-12-24. White is many dots seen on top of each other. Nothing colours the glass.
+
+| What makes it whiter | Source |
+|---|---|
+| More dots for each square millimetre. Too far apart looks faint and grainy | [Photo2Crystal](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) |
+| Several layers of dots under the surface: 3 - 7, or up to 6 | [3DCrystal manual](https://fabacademy.org/2024/labs/inphb/students/koffi-droh/images/week15/manuel.pdf), [Lumepoint](https://lumepoint-website.vercel.app/api/media/file/Lumepoint_User_Manual_v1.3.pdf) |
+| Stronger pulses, set on the machine. Too white or yellow is cured with less power | [Creality](https://wiki.creality.com/en/laser-engraver/falcon-t1/guide-to-parameter-optimization-of-uv-internal-engraving) |
+| Clear optical glass on a bright light base | the shop pictures looked at |
+
+**The other side.** Too dense, and the dots merge into [fog, streaks and cracks](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/). Bathsheba Grossman, an
+artist who works in laser crystal: ["You can't just pile up points till they look good"](https://bathsheba.com/crystal/process/), because too many too close propagate a big crack.
+
+**Skin thickness**, measured here on three subjects: a thick skin looks whiter from the front and softer from the side, because one spot of the picture is
+spread over the whole depth. A thin skin is sharper from every angle. Both keep the same gaps, so a printer can make both. A thicker one has more dots and takes longer.
+
+## Files
+Which file each program takes. Read 2026-12-24. Mostly from makers' guides; the laser companies publish little about dots.
+
+| File | For | What it must look like | Source |
+|---|---|---|---|
+| PLY | xTool Studio, *Point Cloud Engraving* | text form: a student's 158,000 and 630,000 dots were engraved from it. No source confirms the binary form | [Photo2Crystal](https://photo2crystal.com/blog/3d-crystal-engraving-file-formats/), [MIT student project](https://fab.cba.mit.edu/classes/863.25/people/YufengZhao/projects/week-14-glass-engraving-with-uv-laser), [xTool](https://support.xtool.com/article/2716) |
+| STL dots | ComMarker Omni X, BSL / SeaCAD, RK-CAD | one very small triangle for each dot, scale 1.00. Check that the program does not count three dots for each | [Photo2Crystal](https://photo2crystal.com/blog/commarker-omni-x-3d-crystal-photo/) |
+| DXF dots | older crystal machines | R12, points only, nothing else in the file | [Paul Bourke](https://paulbourke.net/miscellaneous/crystalengraving/) |
+| XYZ | other programs | text, one dot on each line | |
+
+What the app does for the printer's sake, and why:
+- **Dots lie on flat layers 0.04 mm apart**, the layer height xTool Studio starts with. If the layer height in the program differs from the file's,
+  [streaks](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/) are reported. The layers are far thinner than the gap along the beam, so the look does not change.
+- **Deepest dots first**, ["so old points don't block the laser"](https://bathsheba.com/crystal/process/). In a layer, short rows back and forth.
+- **Millimetres, three decimals, real size, true places in the glass.** The program corrects once for the glass (refractive index); the file must not do it too.
+- **Under 30 MB where possible.** Reported limits differ: 30 MB (the student), [100 MB](https://support.xtool.com/article/2708) (xTool), 150 MB (a user). Past 30 MB the app says so.
+- **Time.** The one measured speed is about 875 dots a second on an xTool F2 Ultra UV (158,000 in 3 minutes, 630,000 in 12, the student project above). Older machines:
+  about 1,000 a second (Paul Bourke). The setup sheet uses the first number and calls it an estimate.
+- The app cannot set power, dot time or frequency: none of these files has a place for them. They are set in the laser program.
+
+**Not confirmed:** whether xTool Studio keeps every dot of a point cloud as it is. Compare its dot count with the setup sheet.
 
 ## Which AI makes the shape
 | Job | Choice | Why |

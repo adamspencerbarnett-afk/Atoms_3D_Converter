@@ -42,7 +42,7 @@ test('thin parts keep their dots inside; a mesh with broken normals neither hang
   thin.position = thin.position.map((v, i) => (i % 3 === 2 ? v * 0.02 : v));   // a coin 0.8 mm thick at 40 mm
   thin.extent = [1, 1, 0.02];
   thin.thick = new Uint16Array(thin.light.length).fill(Math.round(0.02 * 65535));
-  const { dots } = make(thin, { size: 40, detail: 'standard' });
+  const { dots } = make(thin, { size: 40 });
   let out = 0;
   for (let i = 2; i < dots.xyz.length; i += 3) if (Math.abs(dots.xyz[i]) > 0.42) out++;
   assert.equal(out, 0);

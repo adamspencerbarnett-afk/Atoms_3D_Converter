@@ -3,34 +3,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseShape } from '../web/engine/shape.js';
-import { MACHINE } from '../web/engine/auto.js';
+import { MACHINE, PLANE, DOTS, fillFor } from '../web/engine/auto.js';
 import { shown, density, toneUniforms, hiddenDots } from '../web/engine/tone.js';
-import { machineDots, plyFile, xyzFile, dxfFile } from '../web/engine/files.js';
+import { addMarks } from '../web/engine/marks.js';
+import { machineDots, plyFile, xyzFile, dxfFile, stlFile, FILES } from '../web/engine/files.js';
 import { testBlock, GAPS } from '../web/engine/testblock.js';
 import { ball, bump, make, tone } from './shapes.mjs';
 
-test('light only takes dots away, and more brightness shows more', () => {
+test('light only takes dots away, and the dot count goes up all the way along its control', () => {
   const { dots } = make(bump(), { size: 40 });
-  const n = [-0.6, 0, 0.6].map((brightness) => shown(dots, { ...tone, brightness }).length);
-  assert.ok(n[0] < n[1] && n[1] < n[2] && n[2] <= dots.count, String(n));
+  const n = [0, 0.25, 0.5, 0.75, 1].map((d) => shown(dots, { ...tone, fill: fillFor(d) }).length);
+  assert.ok(n.every((v, i) => !i || v > n[i - 1] * 1.05) && n[4] <= dots.count, String(n));
+  assert.equal(n[2], shown(dots, tone).length, 'the start changes nothing');
+  assert.ok(n[4] > 5 * n[0], String(n));
   const pick = shown(dots, tone), left = pick.filter((i) => dots.xyz[i * 3] < -1).length, right = pick.filter((i) => dots.xyz[i * 3] > 1).length;
   assert.ok(left > 3 * right, `light side ${left}, dark side ${right}`);
   assert.ok(right > 200, 'the dark side keeps a trace');
 });
-test('files: right count, right places, deepest first, millimetres named', () => {
-  const { dots, plan } = make(bump(), { size: 20 }), pick = shown(dots, tone);
-  const m = machineDots(dots, pick, { beam: 'z', origin: 'centre', block: plan.block });
-  for (let i = 5; i < m.xyz.length; i += 3) assert.ok(Math.floor(m.xyz[i] / 0.3) >= Math.floor(m.xyz[i - 3] / 0.3));
-  const ply = Buffer.from(plyFile(m.xyz)[0]), head = ply.indexOf('end_header\n') + 11;
-  assert.match(ply.subarray(0, head).toString(), new RegExp(`element vertex ${pick.length}\\n`));
-  assert.equal(ply.length, head + pick.length * 12);
-  assert.equal(ply.readFloatLE(head), m.xyz[0]);
-  const text = Buffer.concat(xyzFile(m.xyz).map(Buffer.from)).toString().trim().split('\n');
-  assert.equal(text.length, pick.length);
-  assert.ok(Math.abs(Number(text[7].split(' ')[2]) - m.xyz[23]) < 6e-5);
-  const dxf = Buffer.concat(dxfFile(m.xyz).map(Buffer.from)).toString();
-  assert.equal(dxf.split('\nPOINT\n').length - 1, pick.length);
-  assert.match(dxf, /\$INSUNITS\n70\n4\n/);
+const asText = (parts) => Buffer.concat(parts.map(Buffer.from)).toString();
+test('files: every kind holds the same dots, in millimetres, layer by layer from the deepest', () => {
+  for (const beam of ['z', 'y']) {
+    const { dots, plan } = make(bump(), { size: 20 }, { ...MACHINE, beam }), pick = shown(dots, tone), n = pick.length;
+    const m = machineDots(dots, pick, { beam, origin: 'centre', block: plan.block }).xyz.map((v) => Math.round(v * 1000) / 1000), numbers = (s) => s.map(Number);
+    for (let i = 2; i < m.length; i += 3) {
+      assert.ok(Math.abs(m[i] / PLANE - Math.round(m[i] / PLANE)) < 1e-3, `${m[i]} mm is between two layers`);
+      assert.ok(i < 5 || m[i] >= m[i - 3], 'never back to a deeper layer');
+    }
+    const [head, body] = asText(plyFile(m)).split('end_header\n'), rows = body.trim().split('\n');
+    assert.match(head, new RegExp(`^ply\nformat ascii 1\\.0\n[^]*element vertex ${n}\nproperty float x\nproperty float y\nproperty float z\n$`));
+    assert.equal(rows.length, n);
+    assert.ok(rows.every((r) => /^-?\d+\.\d{3} -?\d+\.\d{3} -?\d+\.\d{3}$/.test(r)), 'three numbers with a point and three decimals');
+    assert.equal(asText(xyzFile(m)), body);
+    const dxf = asText(dxfFile(m)).split('\r\n'), at = 4 + 10 * 7;                  // group code, value, group code, value ...
+    assert.deepEqual(dxf.slice(0, 6), ['0', 'SECTION', '2', 'ENTITIES', '0', 'POINT']);
+    assert.deepEqual(dxf.slice(-5), ['0', 'ENDSEC', '0', 'EOF', '']);
+    assert.equal(dxf.length, 4 + 10 * n + 5);
+    assert.deepEqual([dxf[at + 4], dxf[at + 6], dxf[at + 8]], ['10', '20', '30']);
+    const [stl] = stlFile(m), v = new DataView(stl.buffer);
+    assert.ok(stl.length === 84 + 50 * n && v.getUint32(80, true) === n && !asText([stl.slice(0, 80)]).startsWith('solid'));
+    const row = numbers(rows[7].split(' '));
+    assert.deepEqual(numbers([dxf[at + 5], dxf[at + 7], dxf[at + 9]]), row);
+    for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) assert.ok(Math.abs(v.getFloat32(84 + 50 * 7 + 12 + k * 12 + c * 4, true) - row[c]) < 2e-4, 'a corner of the tiny triangle');
+  }
+  assert.deepEqual(Object.keys(FILES), ['ply', 'stl', 'dxf', 'xyz']);
 });
 test('a standing crystal is turned, not mirrored; a corner origin has no negative numbers', () => {
   const dots = { xyz: Float32Array.from([1, 2, 3]) }, one = Uint32Array.from([0]), block = [50, 80, 40];
@@ -56,16 +71,49 @@ test('fading the back of a full 3D shape thins only what the front hides', () =>
   assert.ok(side(faded, -1) < 0.25 * side(all, -1), `${side(faded, -1)} of ${side(all, -1)} left`);
 });
 test('density stays between 0 and about 1 for any setting', () => {
-  for (const brightness of [-1, 0, 1]) for (const contrast of [-2, -1, 0, 1, 2]) for (const sculpt of [0, 1, 2]) {
-    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2] });
-    for (const lum of [0, 0.5, 1]) { const d = density(lum, 0, 0, 1, u); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
+  for (const brightness of [-1, 0, 1]) for (const contrast of [-2, 0, 2]) for (const sculpt of [0, 1, 2]) for (const dots of [0, 0.5, DOTS.most]) for (const more of [-1, 0, 1]) {
+    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
+    for (const lum of [0, 0.5, 1]) for (const mark of [-1, 0, 1]) { const d = density(lum, 0, 0, 1, u, 0, mark, mark); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
   }
 });
-test('contrast and lamp strength keep working in the doubled half of their range', () => {
+test('contrast and light and shadow keep working in the doubled half of their range', () => {
   const at = (lum, nx, set) => density(lum, nx, 0, Math.sqrt(1 - nx * nx), toneUniforms({ brightness: 0, contrast: 0, sculpt: 1, light: [-0.6, 0], ...set }));
   const step = (set) => at(0.7, -0.6, set) - at(0.7, 0.75, set);                         // the lit side against the shadow side
   assert.ok(step({ sculpt: 2 }) > step({ sculpt: 1.5 }) && step({ sculpt: 1.5 }) > step({ sculpt: 1 }) && step({ sculpt: 1 }) > step({ sculpt: 0 }));
   const flat = (contrast) => at(0.6, 0, { sculpt: 0, contrast }) - at(0.3, 0, { sculpt: 0, contrast });
   for (const [a, b] of [[-2, -1], [-1, 0], [0, 1], [1, 2]]) assert.ok(flat(b) > flat(a) && flat(a) > 0, `${a}: ${flat(a)}, ${b}: ${flat(b)}`);
+});
+test('dark parts: more dots there, hardly any change in light parts', () => {
+  const at = (lum, dark) => density(lum, 0, 0, 1, toneUniforms({ brightness: 0, contrast: 0, sculpt: 0, light: [0, 0], dark }));
+  assert.ok(at(0.1, 1) > 2 * at(0.1, 0) && at(0.3, -1) < at(0.3, 0));
+  assert.ok(Math.abs(at(0.9, 1) / at(0.9, 0) - 1) < 0.02);
+});
+test('texture follows the picture, folds follow the shape, and the dots carry both', () => {
+  const G = 512, flat = bump(G);                               // a plain light body with a dark stripe in the picture and a ridge in the shape
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) if (flat.mask[j * G + i]) {
+    flat.light[j * G + i] = Math.abs(i - 180) < 5 ? 90 : 200;
+    flat.height[j * G + i] = 30000 + (Math.abs(i - 330) < 5 ? 3000 : 0);
+  }
+  addMarks(flat);
+  const mark = (i, k) => flat.mark[((G / 2) * G + i) * 2 + k];
+  assert.ok(mark(180, 0) < -60 && Math.abs(mark(256, 0)) < 6 && mark(172, 0) > 10, 'the stripe is darker than its sides, which stand out');
+  assert.ok(mark(330, 1) > 60 && Math.abs(mark(256, 1)) < 6 && mark(322, 1) < -10, 'the ridge stands out');
+  assert.equal(flat.mark[0], 0);
+  const { dots } = make(flat, { size: 30 }), near = (x) => (i) => Math.abs(dots.xyz[i * 3] - x) < 0.25, px = (i) => ((i + 0.5) / G - 0.5) * (30 / 0.96);
+  const count = (set, x) => Array.from(shown(dots, { ...tone, sculpt: 0, ...set })).filter(near(x)).length;
+  assert.ok(count({ texture: 1.5 }, px(180)) < 0.8 * count({}, px(180)));
+  assert.ok(count({ folds: 1.5 }, px(330)) > 1.2 * count({}, px(330)));
+  assert.equal(count({ texture: 1.5, folds: 1.5 }, 0), count({}, 0), 'nothing changes where there is nothing');
+});
+test('folds on a full 3D shape: a bump stands out, a dent lies back, a plain ball has neither', () => {
+  const plain = addMarks(ball(0.5, 120)), P = plain.position, bent = ball(0.5, 120);
+  let most = 0;                                               // not at the poles, where this ball's mesh is pinched
+  for (let i = 0; i < plain.light.length; i++) if (Math.abs(P[i * 3 + 1]) < 0.4) most = Math.max(most, Math.abs(plain.mark[i * 2 + 1]));
+  assert.ok(most < 25, `plain ball ${most}`);
+  const push = (x, y, z) => { const d = (a) => Math.hypot(x - a * 0.5, y, z); return 1 + (d(1) < 0.03 ? 0.03 : d(-1) < 0.03 ? -0.03 : 0); };
+  for (let i = 0; i < P.length; i += 3) { const k = push(P[i], P[i + 1], P[i + 2]); for (let a = 0; a < 3; a++) bent.position[i + a] *= k; }
+  addMarks(bent);
+  const at = (x) => { let best = 0, far = 9; for (let i = 0; i < P.length; i += 3) { const d = Math.hypot(P[i] - x, P[i + 1], P[i + 2]); if (d < far) { far = d; best = i / 3; } } return bent.mark[best * 2 + 1]; };
+  assert.ok(at(0.5) > 60 && at(-0.5) < -60, `${at(0.5)}, ${at(-0.5)}`);
 });
 test('the shape file reader refuses other files', () => { assert.throws(() => parseShape(new ArrayBuffer(64)), /not a shape/); });

@@ -17,14 +17,14 @@ test('with the safe limits on, nothing goes below them; wider stays as it is', (
 });
 for (const [name, shape] of [['relief', bump()], ['solid', ball()]]) test(`UV laser, ${name}: closer dots than the green one, all inside the UV limits`, () => {
   for (const beam of ['z', 'y']) {
-    const m = { ...uv, beam }, { dots, plan } = make(shape, { size: 30, detail: 'fine' }, m), c = checkDots(dots.xyz, { ...limits(m), block: plan.block });
+    const m = { ...uv, beam }, { dots, plan } = make(shape, { size: 30, budget: 800000 }, m), c = checkDots(dots.xyz, { ...limits(m), block: plan.block });
     assert.ok(c.count > 1000 && c.tooClose === 0 && !c.broken && c.wall >= SAFE.uv.wall - 1e-3, `${beam}: ${JSON.stringify(c)}`);
     assert.deepEqual(past(m, { ...plan, wall: c.wall }), []);
     assert.ok(checkDots(dots.xyz, { ...limits({ ...MACHINE, beam }), block: plan.block }).tooClose > 0, 'closer than a green laser may go');
   }
 });
 test('limits off: dots go closer, keep the gap the user chose, and are reported', () => {
-  const m = { ...uv, free: true, limitXY: 0.05, limitZ: 0.1 }, { dots, plan } = make(bump(), { size: 25, detail: 'fine' }, m);
+  const m = { ...uv, free: true, limitXY: 0.05, limitZ: 0.1 }, { dots, plan } = make(bump(), { size: 25 }, m);
   const own = checkDots(dots.xyz, { ...limits(m), block: plan.block });
   assert.ok(plan.gapXY < SAFE.uv.limitXY && own.tooClose === 0);
   assert.deepEqual(past(m, { ...plan, wall: own.wall }), ['across', 'along']);

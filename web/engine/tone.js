@@ -1,12 +1,17 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-// Light. In crystal the only way to be brighter is to have more dots, so light, brightness and contrast become the share
-// of the safe dots that shows at each spot. A dot shows when its rank is below that share: light can only take dots away.
+// Light. In crystal the only way to be brighter is to have more dots, so dot count, light, contrast and definition become the share
+// of the laid dots that shows at each spot. A dot shows when its rank is below that share: light can only take dots away.
 // The same formula twice, side by side: `density` for counting and files, `GLSL` for the live picture. Keep them equal.
 
 export const FLOOR = 0.045;                                   // dark hair and shadows keep a faint trace of their shape
 
+const MARK = 0.4;                                             // light a full mark adds at strength 1
+
 /**
- * s: { brightness -1..1, contrast -2..2, sculpt 0..2 (0 = the photo's own light, 1 = the lamp, 2 = a harder lamp), light [x, y],
+ * s: { brightness -1..1 (evens out dark and light pictures), contrast -2..2, sculpt 0..2 (0 = the picture's own light, 1 = the lamp, 2 = a
+ *      harder lamp), light [x, y],
+ *      fill: the Dot count control: 1 = the start, less = fewer dots everywhere, more = up to nearly all of the set, brightest parts first;
+ *      texture, folds 0..2: how much of marks.js goes into the light; dark -1..1: more or fewer dots in dark parts;
  *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
  *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
  *      steep walls are thinned, for shapes seen from all sides (edge-on, their dots pile up into a bright outline);
@@ -16,27 +21,33 @@ export function toneUniforms(s) {
   let [x, y] = s.light;
   const r = Math.hypot(x, y);
   if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
-  return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness, level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
+  return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness,
+    dark: 0.35 * (s.dark ?? 0), cloth: MARK * (s.texture ?? 0), folds: MARK * (s.folds ?? 0), fill: s.fill ?? 1,
+    level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0 };
 }
 
-export function density(lum, nx, ny, nz, u, hid = 0) {
+export function density(lum, nx, ny, nz, u, hid = 0, texture = 0, folds = 0) {
   const d = Math.max(0, (nx * u.lamp[0] + ny * u.lamp[1] + nz * u.lamp[2]) * 0.6 + 0.4);
   const mix = Math.min(1, u.sculpt), hard = Math.max(0, u.sculpt - 1), soft = 0.12 + 0.98 * d * d;
   const shade = Math.max(0, soft + hard * (soft - 0.8));      // past 1 the lit side gets brighter and the shadows deeper
-  let t = lum * (1 - mix + mix * shade) + mix * mix * (0.8 - lum) * shade * 0.6;
+  let t = Math.max(0, lum * (1 - mix + mix * shade) + mix * mix * (0.8 - lum) * shade * 0.6);
+  t += u.dark * Math.max(0, 1 - t) ** 2 + u.cloth * texture + u.folds * folds;       // `dark` fades out towards the light parts
   t = Math.min(1, Math.max(0, (t - 0.42) * u.gain + 0.42 + u.lift));
-  return (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level * (1 - u.limb * (1 - Math.abs(nz))) * (1 - u.rear * hid);
+  const share = Math.min(1, (FLOOR + (1 - FLOOR) * Math.pow(t, u.curve)) * u.level);
+  return (u.fill < 1 ? share * u.fill : 1 - Math.pow(1 - share, u.fill)) * (1 - u.limb * (1 - Math.abs(nz))) * (1 - u.rear * hid);
 }
 
 export const GLSL = /* glsl */ `
-  uniform vec3 lamp; uniform float sculpt, gain, lift, level, curve, limb, rear;
-  float density(float lum, vec3 n, float hid) {
+  uniform vec3 lamp; uniform float sculpt, gain, lift, dark, cloth, folds, fill, level, curve, limb, rear;
+  float density(float lum, vec3 n, float hid, vec2 mark) {
     float d = max(0.0, dot(n, lamp) * 0.6 + 0.4);
     float mx = min(1.0, sculpt), hard = max(0.0, sculpt - 1.0), soft = 0.12 + 0.98 * d * d;
     float shade = max(0.0, soft + hard * (soft - 0.8));
-    float t = lum * (1.0 - mx + mx * shade) + mx * mx * (0.8 - lum) * shade * 0.6;
+    float t = max(0.0, lum * (1.0 - mx + mx * shade) + mx * mx * (0.8 - lum) * shade * 0.6);
+    t += dark * max(0.0, 1.0 - t) * max(0.0, 1.0 - t) + dot(vec2(cloth, folds), mark);
     t = clamp((t - 0.42) * gain + 0.42 + lift, 0.0, 1.0);
-    return (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
+    float share = min(1.0, (${FLOOR} + ${1 - FLOOR} * pow(t, curve)) * level);
+    return (fill < 1.0 ? share * fill : 1.0 - pow(1.0 - share, fill)) * (1.0 - limb * (1.0 - abs(n.z))) * (1.0 - rear * hid);
   }`;
 
 /** A full 3D shape is looked at from all round: its back takes the lamp as its front does, without a seam at the sides. */
@@ -65,8 +76,8 @@ export function hiddenDots({ count, xyz }, cell, slack) {
 
 /** The dots that show: indices into the laid set. */
 export function shown(dots, s) {
-  const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden } = dots;
+  const u = toneUniforms(s), out = new Uint32Array(dots.count), { lum, normal: N, rank, hidden, mark: K } = dots;
   let n = 0;
-  for (let i = 0; i < dots.count; i++) if (rank[i] < density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0)) out[n++] = i;
+  for (let i = 0; i < dots.count; i++) if (rank[i] < density(lum[i], N[i * 3], N[i * 3 + 1], N[i * 3 + 2], u, hidden ? hidden[i] : 0, K ? K[i * 2] / 127 : 0, K ? K[i * 2 + 1] / 127 : 0)) out[n++] = i;
   return out.slice(0, n);
 }

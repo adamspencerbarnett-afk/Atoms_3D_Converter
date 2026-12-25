@@ -50,5 +50,5 @@ test('seen from the side, the dots do not stand in rows', () => {
     }
     return most;
   };
-  for (const [name, shape] of [['solid', ball()], ['relief', bump()]]) { const n = rows(make(shape, { size: 30, detail: 'standard' }).dots); assert.ok(n < 4, `${name}: row strength ${n.toFixed(1)}`); }
+  for (const [name, shape] of [['solid', ball()], ['relief', bump()]]) { const n = rows(make(shape, { size: 30 }).dots); assert.ok(n < 4, `${name}: row strength ${n.toFixed(1)}`); }
 });

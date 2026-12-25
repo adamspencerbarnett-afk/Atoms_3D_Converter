@@ -18,8 +18,9 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 | Newer, UV | 0.07 mm | 0.14 mm | 3 mm |
 
   An infrared (1064 nm) crystal laser is not covered by these sources. Start with the green limits and the test crystal.
-- **Keep the safe limits:** on, the app never goes below them. Off, you can enter closer gaps to experiment. The dots can then join up,
-  turn cloudy or break the crystal, so the app marks the page, the setup sheet and the file name. Use a spare piece and low power.
+- **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
+  **Dot count** into its amber part. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
+  the file name. Use a spare piece and low power.
 - **Work area:** for example 70 x 70 x 150 for the xTool F2 Ultra UV.
 - **Crystal in the machine:** lying on its back, or standing upright.
 - **Zero point:** the middle of the crystal, or its corner. Use what your laser software uses.
@@ -33,12 +34,12 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 
 | Marks | Green: across | Green: along the beam | UV: across | UV: along the beam |
 |---|---|---|---|---|
-| 1 | 0.07 mm | 0.21 mm | 0.04 mm | 0.08 mm |
-| 2 | 0.08 mm | 0.24 mm | 0.05 mm | 0.10 mm |
-| 3 | 0.09 mm | 0.27 mm | 0.06 mm | 0.12 mm |
-| 4 | 0.10 mm | 0.30 mm | 0.07 mm | 0.14 mm |
+| 1 | 0.07 mm | 0.24 mm | 0.04 mm | 0.08 mm |
+| 2 | 0.08 mm | 0.24 mm | 0.05 mm | 0.12 mm |
+| 3 | 0.09 mm | 0.28 mm | 0.06 mm | 0.12 mm |
+| 4 | 0.10 mm | 0.32 mm | 0.07 mm | 0.16 mm |
 | 5 | 0.12 mm | 0.36 mm | 0.08 mm | 0.16 mm |
-| 6 | 0.14 mm | 0.42 mm | 0.10 mm | 0.20 mm |
+| 6 | 0.14 mm | 0.44 mm | 0.10 mm | 0.20 mm |
 
 The patches run from the widest gap to the tightest, so the useful ones are done first if the glass gives way. These gaps go
 below the safe limit on purpose: use a spare block and stop if it cracks. If no patch is clean, lower the power and try again.
@@ -49,16 +50,22 @@ below the safe limit on purpose: use a spare block and stop if it cracks. If no 
 
 | Type | For |
 |---|---|
-| PLY | xTool Studio and most current programs |
-| XYZ | plain text, one dot per line: `x y z` |
-| DXF | older crystal machines |
+| PLY | xTool Studio |
+| STL dots | ComMarker, SeaCAD, RK-CAD. One tiny triangle for each dot |
+| DXF dots | older crystal machines, EzCad |
+| XYZ | other programs. Plain text, one dot per line: `x y z` |
 
-3. Keep the **setup sheet** (**Copy sheet**). It names the crystal, how to place it, the number of dots and their outside measures.
+3. Keep the **setup sheet** (**Copy sheet**). It names the crystal, how to place it, the layer height, the number of dots,
+   their outside measures and about how long the job takes.
+
+Why the files look the way they do: [Files](RESEARCH.md#files).
 
 ## 4. Open it in your laser software
 - Enter the **real size** of your crystal, measured with a caliper.
 - Set the **refractive index** once: about 1.5 for K9. The file holds true positions in the glass, so do not correct twice.
+- Set the **layer height to 0.04 mm**. All dots lie on layers that far apart.
 - Compare width, depth and height with the setup sheet. If they differ, stop: the file was scaled.
+- Compare the number of dots too, if the program shows it. Three times as many from an STL means that it used the corners of the triangles.
 - **Do not resize or turn the dots.** Smaller means closer together, and that is what cracks crystal. Change the size in the
   app and save again.
 
@@ -70,7 +77,7 @@ From xTool's own help ([setup](https://support.xtool.com/article/2708), [file ty
 4. Import the PLY as a **point cloud**, not as a model to be filled with new dots.
    If it asks about size, choose **Keep Size**.
 5. Keep the engraving inside the middle 70 x 70 mm. For a tall 50 x 80 mm crystal, choose **Stands upright** in the app's **Machine**.
-6. Users report that the layer height in Studio should not be larger than the file's gap along the beam (it is in the setup sheet).
+6. Leave the **layer height at 0.04 mm**, where Studio starts. The dots of this app's files lie on those layers.
 
 xTool says its point cloud mode keeps the details while "optimizing data". It does not say how. If the program shows a dot
 count, compare it with the setup sheet.
@@ -79,8 +86,8 @@ count, compare it with the setup sheet.
 1. Clean the glass: a fingerprint on the surface can burn or spoil the beam.
 2. Wear laser glasses made for your laser's wavelength.
 3. Start small (about 30 mm), with low power, on a spare piece.
-4. Too faint: raise **Brightness** or set **Detail** to Fine in the app before you raise the power.
-5. Cracks: widen the gaps in **Machine**, or lower the power. Change one thing at a time.
+4. Too faint: raise **Dot count** in the app, up to the amber part, or **Skin thickness**, before you raise the power.
+5. Cracks or milky spots: lower **Dot count**, widen the gaps in **Machine**, or lower the power. Change one thing at a time.
 
 ## 6. Write this down
 It is what is needed to improve the app. Post it as an [issue](https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/issues):

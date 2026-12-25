@@ -1,6 +1,6 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 // A shape from the server -> a surface in millimetres. Two kinds: `relief` (height, mask and light grids, seen from the
-// front) and `solid` (a mesh, all round). Both come out as the same thing: position, index, normal, lum.
+// front) and `solid` (a mesh, all round). Both come out as the same thing: position, index, normal, lum, mark (marks.js).
 // Axes everywhere in the app: x right, y up, z towards the viewer; the origin is the middle of the block.
 
 /** The binary the server sends: "ATOM", header length, JSON header, then the arrays the header lists. */
@@ -49,18 +49,19 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
   const i0 = Math.max(0, Math.floor(x0 * G) - 1), j0 = Math.max(0, Math.floor(y0 * G) - 1);
   const W = Math.floor((Math.min(G - 1, Math.ceil(x1 * G)) - i0) / step) + 1, H = Math.floor((Math.min(G - 1, Math.ceil(y1 * G)) - j0) / step) + 1;
   const cx = ((x0 + x1) / 2) * G - 0.5, cy = ((y0 + y1) / 2) * G - 0.5;
-  const id = new Int32Array(W * H).fill(-1), P = new Float32Array(W * H * 3), L = new Float32Array(W * H);
+  const id = new Int32Array(W * H).fill(-1), P = new Float32Array(W * H * 3), L = new Float32Array(W * H), M = shape.mark, marks = M && new Float32Array(W * H * 2);
   let n = 0;
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const gi = i0 + i * step, gj = j0 + j * step;
     if (!shape.mask[gj * G + gi]) continue;
-    let h = 0, l = 0, c = 0;                                  // the average of the step's cell, inside the mask
+    let h = 0, l = 0, c = 0, m0 = 0, m1 = 0;                  // the average of the step's cell, inside the mask
     for (let b = 0; b < step; b++) for (let a = 0; a < step; a++) {
       const g = Math.min(G - 1, gj + b) * G + Math.min(G - 1, gi + a);
-      if (shape.mask[g]) { h += shape.height[g]; l += shape.light[g]; c++; }
+      if (shape.mask[g]) { h += shape.height[g]; l += shape.light[g]; c++; if (M) { m0 += M[g * 2]; m1 += M[g * 2 + 1]; } }
     }
     id[j * W + i] = n;
     P[n * 3] = (gi - cx) * px * width; P[n * 3 + 1] = (cy - gj) * px; P[n * 3 + 2] = (h / c / 65535 - 0.5) * depth;
+    if (M) { marks[n * 2] = m0 / c / 127; marks[n * 2 + 1] = m1 / c / 127; }
     L[n++] = l / c / 255;
   }
   // Where one part stands in front of another the grid would stretch a wall between them: leave those triangles out.
@@ -77,14 +78,14 @@ function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
     face(a, c, b); face(b, c, d);
   }
   const position = P.slice(0, n * 3), index = T.slice(0, t);
-  return { position, index, normal: normals(position, index), lum: L.slice(0, n), extent: shapeSize(shape, { size, depth, width }) };
+  return { position, index, normal: normals(position, index), lum: L.slice(0, n), mark: marks && marks.slice(0, n * 2), extent: shapeSize(shape, { size, depth, width }) };
 }
 
 function placeSolid(shape, { size, width = 1, deep = 1 }) {
   const k = size / Math.max(shape.extent[0], shape.extent[1]), by = [k * width, k, k * deep], thin = k * Math.min(1, width, deep);
   const position = Float32Array.from(shape.position, (v, i) => v * by[i % 3]), lum = Float32Array.from(shape.light, (v) => v / 255);
   const thick = shape.thick && Float32Array.from(shape.thick, (v) => (v / 65535) * thin);   // stored as a share of the longest side
-  return { position, index: shape.index, normal: normals(position, shape.index), lum, thick, extent: shapeSize(shape, { size, width, deep }) };
+  return { position, index: shape.index, normal: normals(position, shape.index), lum, thick, mark: shape.mark && Float32Array.from(shape.mark, (v) => v / 127), extent: shapeSize(shape, { size, width, deep }) };
 }
 
 export function normals(P, T) {

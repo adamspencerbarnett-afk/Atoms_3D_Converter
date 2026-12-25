@@ -16,10 +16,12 @@ every dot before it lets you save.
 - **Photo relief** (about 12 s): the front of the subject, sculpted from one picture. For faces, pets, whole figures, flat objects
 - **Full 3D** (2 to 5 min, optional): the whole subject, all the way round, from front, side and back views or from one picture
 - Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
-- Light, brightness and contrast, live on screen. They only hide or show safe dots
+- Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, clothing and texture,
+  folds and edges, dark parts
+- Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
 - Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
-- Safe limits for older green lasers and newer UV ones. You can turn them off to experiment; the app then warns you
-- Saves PLY, XYZ or DXF with a setup sheet
+- Safe limits for older green lasers and newer UV ones. You can turn them off for a whiter, denser crystal; the app then warns you
+- Saves PLY (xTool Studio), STL dots (ComMarker, SeaCAD), DXF dots (older machines) or XYZ, each with a setup sheet
 - Runs on your own computer. Your pictures stay there
 
 | Front, side and back in one picture | Full 3D |

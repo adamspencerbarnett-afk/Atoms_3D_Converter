@@ -1,14 +1,12 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-"""The local server: gives the page its files, runs the picture jobs, asks the director. Standard library only.
+"""The local server: gives the page its files, runs the picture jobs. Standard library only.
 
 It answers this computer only (127.0.0.1), and only its own page and its own website (SITES), which then works with the app
 on the visitor's computer: the Host must be ours (no DNS tricks), and every POST needs one of these Origins and an X-Atoms
 header, which another website cannot send without permission it will not get.
 """
 import argparse
-import base64
 import fcntl
-import io
 import json
 import mimetypes
 import re
@@ -28,12 +26,12 @@ from urllib.parse import unquote, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import director, pictures, solid, views
+from . import pictures, solid, views
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 WORK = solid.HOME / "work"
 KEEP = 20                                   # pictures kept while the app runs; none are kept after it stops
-MAX_PICTURE, MAX_JSON = 60_000_000, 12_000_000
+MAX_PICTURE, MAX_JSON = 60_000_000, 100_000
 ID = re.compile(r"[0-9a-f]{16}")
 CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -41,7 +39,6 @@ SITES = {"https://adamspencerbarnett-afk.github.io"}        # websites that may 
 GRACE, LOST, AWAY = 5, 60, 15                         # seconds the app waits after the last tab said goodbye, or just vanished; AWAY: vanished from the website, whose goodbye browsers drop
 jobs: dict[str, dict] = {}
 gpu = threading.Lock()                      # one heavy job at a time
-director_turn = threading.Lock()
 
 
 def pack(head: dict, arrays: dict[str, np.ndarray]) -> bytes:
@@ -71,7 +68,6 @@ def new_picture(data: bytes) -> dict:
     d = WORK / pid
     d.mkdir(parents=True)
     img.save(d / "picture.png", compress_level=1)
-    (d / "small.jpg").write_bytes(pictures.thumb(img))
     old = sorted((p for p in WORK.iterdir() if ID.fullmatch(p.name)), key=lambda p: p.stat().st_mtime, reverse=True)
     for p in old[KEEP:]:
         shutil.rmtree(p, ignore_errors=True)
@@ -135,17 +131,6 @@ def start_job(pid: str, kind: str, cut: bool) -> str:
     jobs[jid] = {"state": "running", "kind": kind, "step": "Starting", "share": 0, "at": time.time()}
     threading.Thread(target=shape_job, args=(jobs[jid], pid, kind, cut), daemon=True).start()
     return jid
-
-
-def data_url(text: str) -> bytes | None:
-    """A screenshot from the page -> a JPEG we made ourselves (nothing else gets through)."""
-    if not isinstance(text, str) or not text.startswith("data:image/"):
-        return None
-    try:
-        img = Image.open(io.BytesIO(base64.b64decode(text.split(",", 1)[1])), formats=["JPEG"])
-        return pictures.thumb(img.convert("RGB"), 900)
-    except Exception:                                               # a broken screenshot is no reason to fail
-        return None
 
 
 class Tabs:
@@ -306,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/tab":
             return self.hold()
         if path == "/api/status":
-            return self.send({"local": director.find_local(), "solid": solid.ready(), "views": solid.ready_views()})
+            return self.send({"solid": solid.ready(), "views": solid.ready_views()})
         if m := re.fullmatch(r"/api/job/([0-9a-f]{16})", path):
             job = jobs.get(m[1])
             if not job:
@@ -344,18 +329,6 @@ class Handler(BaseHTTPRequestHandler):
             if kind not in ("relief", "solid"):
                 raise Refused(400, "Unknown kind of shape.")
             return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)))})
-        if path == "/api/director":
-            d = self.json_body()
-            if d.get("moment") not in ("start", "review", "chat"):
-                raise Refused(400, "Unknown moment.")
-            pid = self.picture_id(d.get("id"))
-            seen = [(WORK / pid / "small.jpg").read_bytes()]
-            if shot := data_url(d.get("shot") or ""):
-                seen.append(shot)
-            context = d.get("context") if isinstance(d.get("context"), dict) else {}
-            local = d.get("local") if isinstance(d.get("local"), dict) else None
-            with director_turn:                                     # one question at a time
-                return self.send(director.ask(str(d.get("provider")), d["moment"], seen, context, local))
         raise Refused(404, "Not found.")
 
 

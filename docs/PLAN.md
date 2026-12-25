@@ -9,8 +9,8 @@ One screen. The crystal fills it; controls sit around it.
 
 1. **Drop a picture.** The app cuts out the subject and builds the shape (relief: seconds; full 3D: minutes).
 2. **Look.** The dots glow inside a glass block that can be turned.
-3. **Adjust**, if wanted: Size, Width, Depth, Crystal, Light direction, Brightness, Contrast, Lamp strength, Detail. Or tell the director:
-   "make the face brighter", "fit a 50 x 80 block".
+3. **Adjust**, if wanted: Size, Width, Depth, Crystal, Dot count, Contrast, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
+   Clothing and texture, Folds and edges, Dark parts, Fade the back. Each says in a few words what it does.
 4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
 
 Behind a "Machine" button, set once: older green or newer UV laser, smallest gap across and along the beam, wall margin, how the crystal lies,
@@ -24,10 +24,10 @@ work area, zero point. Nobody needs it on a normal day.
 | Views of one subject | automatic: a sheet with front, side and back is split, and full 3D uses all of them |
 | Convert to a point cloud | automatic and live (dot engine) |
 | Resize without cracking | automatic: dots are **laid again in millimetres**, never scaled |
-| Light, brightness, contrast | director or auto first, then three controls |
-| Pick layers and spacing | automatic from size, detail and the machine's limits |
+| Light, brightness, contrast | automatic start from the picture, then controls named after what they do |
+| Pick layers and spacing | automatic from size, dot count and the machine's limits; skin thickness by hand if wanted |
 | Fit the block, keep the margin | automatic |
-| Check and export | automatic check, then PLY / XYZ / DXF and a setup sheet |
+| Check and export | automatic check, then PLY, STL dots, DXF dots or XYZ, and a setup sheet |
 
 ## 3. Architecture
 ```
@@ -37,11 +37,12 @@ work area, zero point. Nobody needs it on a normal day.
  │ stage.js    crystal view (Three.js)  │ ◄─────────── │ pictures.py  cut out, relief      │
  │                                      │              │ views.py     front, side, back    │
  │ engine/     no page, no server:      │  shape       │ solid.py     full 3D (ComfyUI)    │
- │   shape.js  grid or mesh -> mm       │              │ director.py  a local model or  │
- │   auto.js   size -> gaps, layers     │ ◄──────────► │              | built-in rules     │
- │   dots.js   surface -> safe dots     │  settings    └──────────────────────────────────┘
- │   tone.js   light -> which dots show │                director/GUIDE.md: what the director knows
- │   files.js  dots -> PLY, XYZ, DXF    │
+ │   shape.js  grid or mesh -> mm       │              │                                  │
+ │   marks.js  texture, folds           │              └──────────────────────────────────┘
+ │   auto.js   size -> gaps, layers     │
+ │   dots.js   surface -> safe dots     │
+ │   tone.js   light -> which dots show │
+ │   files.js  dots -> PLY STL DXF XYZ  │
  └──────────────────────────────────────┘
 ```
 Rules that keep it sound:
@@ -49,9 +50,8 @@ Rules that keep it sound:
   is what is exported; there is no second implementation on the server.
 - **Safety does not depend on the AI, the light or the user.** It is in the dot engine, and an independent checker
   verifies the final file.
-- **The AI proposes settings, never dots.** Its answer is a small JSON object, limited to allowed ranges by the server.
-- **Everything works with no language model at all**: built-in rules choose the settings.
-- Each AI part can be swapped without touching the others: a cut-out, a depth map, a mesh or a settings object.
+- **No language model.** The start settings come from the picture's own light and depth; the rest is controls.
+- Each AI part can be swapped without touching the others: a cut-out, a depth map or a mesh.
 
 ### True proportions (`pictures.proportions`)
 The depth model answers with nearness, 1 / distance. Used directly, that stretched whatever is closest to the camera: noses and
@@ -95,7 +95,7 @@ correct a side. The relief of the front appears first; full 3D follows from all 
   (0.27 -> 0.30 mm).
 - Small model: gaps stay at that value, so there are simply fewer dots. Below about 25 mm the app says that fine
   features (eyes, letters) will be lost.
-- Large model: the dot count grows with the area. When it passes the Detail budget, layers go down to 3 first (to 1 with the safe limits off), then the
+- Large model: the dot count grows with the area. When it passes the budget (`budgetFor`, more with a higher Dot count), layers go down to 3 first (to 1 with the safe limits off), then the
   gaps widen. Gaps are never made smaller to gain brightness; a larger share of the dots is lit instead.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
@@ -104,20 +104,28 @@ correct a side. The relief of the front appears first; full 3D follows from all 
 - Deeper shells do not lie at fixed steps: their depth drifts by up to one step from place to place (`drifts`). At fixed steps they showed
   as rows from the side. The front shell stays exactly on the surface, and the gap rule is unchanged. A test measures the rows.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
+- All dots lie on flat layers 0.04 mm apart along the beam (`PLANE`), the layer height xTool Studio starts with. They are put there before the gap
+  check, so the rule still holds. Reasons and file types: [RESEARCH.md](RESEARCH.md#files).
 - Block: the smallest usual block that keeps the wall margin (the laser's own, or 5 % of the side, whichever is more), or the
   user's own block, which then limits the size.
 
-## 5. The director
-A small folder, `director/`: `GUIDE.md` (what makes a good crystal) and one provider at a time:
-| Provider | How | Cost |
+## 5. The knobs
+Brightness in glass is the number of dots and nothing else. So every knob answers one of two questions: how many dots, or where they go.
+
+| Knob | What it does | How |
 |---|---|---|
-| Built-in | rules from the picture's light | free, offline, instant |
-| Local model | any OpenAI-style server with vision on this computer (Ollama, LM Studio, llama.cpp) | free, offline |
+| **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
+| **Contrast** | light and dark parts further apart | the slope of the tone curve |
+| **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
+| **Skin thickness** | whiter from the front, or sharper from the side | how many shells lie behind the surface. The gaps stay, so it is safe either way |
+| **Clothing and texture** | patterns, seams, hair, eyes | is this spot lighter or darker than what is around it **in the picture** |
+| **Folds and edges** | creases, collars, fingers | is this spot higher or lower than what is around it **in the shape** |
+| **Dark parts** | black hair and cloth fill up, or stay clear | moves only the dark end of the curve |
 
-The page calls it "Change it by typing", and offers a choice only when a local model is running.
-
-It is asked at three moments: **start** (picture -> kind of shape and settings), **review** (picture + screenshot of the
-crystal -> corrections, once), **chat** (the user's words -> settings and a short answer). Pictures never leave the computer.
+- The old Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
+- Texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
+- The white "ghost" look is Dot count in the amber part. It is a look past the safe limits, so the page, the setup sheet and the file name say so.
+- Dot count stops filling the shadows early: a figure with every dot lit is a flat white shape with no face.
 
 ## 6. Look
 A dark laser lab with one light source: the crystal. The accent is 532 nm laser green because that is the colour of the
@@ -130,7 +138,7 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | 1b | Is scaling really the danger? | the same cloud at 60 % size | 1.9 million pairs too close: dots must be laid again |
 | 1c | Is the relief good enough with only business-safe models? | four pictures | yes; the non-commercial model was dropped |
 | 2 | What did we miss? | independent review of plan and engine, with test scripts | 12 findings, section 9 |
-| 3 | Does the finished page do it? | real browser, screenshots, exported files checked | 0 pairs too close in PLY, XYZ and DXF |
+| 3 | Does the finished page do it? | real browser, screenshots, exported files checked | 0 pairs too close in every file type |
 
 ## 8. Risks
 - **The green limit is from one laboratory glass and laser, the UV limit from what makers and users report.** Another machine or pulse
@@ -145,16 +153,16 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 | Finding | Decision |
 |---|---|
 | Diagonal neighbours closer than any test | cylinder rule in the engine and in the checker |
-| A picture could leave the computer | local models only; cloud models of Ollama hidden |
+| A picture could leave the computer | nothing is sent out; there is no language model any more |
 | Test crystal: wrong zero point, order and advice | same path as real files, widest patch first, "enter the next wider gap" |
 | Shells leave thin parts | thickness measured per point |
 | Brightness changes with size | sparse sizes light a larger share, dense ones thin out the middle tones; a note when a size looks faint |
 | Tall machines unusable standing | work area in machine axes, turned with the crystal |
 | Laser software may change the file | DXF names its unit; sheet lists measures and one-time glass correction |
-| STL has no checked dots | removed |
+| STL has no checked dots | meshes are not saved. STL dots came back later as one tiny triangle for each checked dot |
 | Broken meshes hang the engine | such spots are skipped; bad numbers and cut-off dots fail the check |
 | Uploads could start Ghostscript | fixed list of picture formats; pictures deleted when the app stops |
-| Ten controls | all shown, in one column (the user's wish: contrast and lamp strength matter as much as the rest) |
+| Ten controls | the key ones in one column, the rest under Advanced settings, each with a line saying what it does |
 | Leave full 3D out | kept, as an optional install: it was asked for, and runs separately |
 
 ## 10. Next: layered scenes
@@ -165,15 +173,14 @@ layers; it makes the objects. So one picture per object works best, not one pict
 
 **How this app will do it**
 1. **Objects list.** "Add an object": another picture (relief or full 3D), a line of text, or a flat backdrop. Each has size,
-   place, turn and brightness. Drag it in the crystal, or say "put the heart behind them".
+   place, turn and brightness. Drag it in the crystal.
 2. **One set of dots.** All objects go through `layDots` together, so the gap rule also holds between two objects. Nothing new is
    needed for safety, and `checkDots` stays the judge.
 3. **Front stays readable.** Dots are see-through, so what is behind shines through. `hiddenDots` ("Fade the back") already thins what the
    front covers; it will work across objects.
 4. **Inside another object** (a ship in a bottle, a heart in a chest): the outer one becomes a sparse shell, about a quarter of its dots, the inner one
    stays dense. "See-through" is one switch on the outer object.
-5. **Help from AI, later.** Split one picture into its objects with a segmentation model, use the depth reading to place them, and let the director
-   suggest the order. The prompt for the user stays simple: the same light and style for each object, one object per picture.
+5. **Help from AI, later.** Split one picture into its objects with a segmentation model, and use the depth reading to place them. The prompt for the user stays simple: the same light and style for each object, one object per picture.
 
 Order of work: 1 to 3 with pictures, then text and backdrop, then see-through shells, then the automatic split.
 

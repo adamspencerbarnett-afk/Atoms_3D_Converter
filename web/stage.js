@@ -12,6 +12,7 @@ import { GLSL, toneUniforms } from './engine/tone.js';
 const LASER = new THREE.Color(0x4dff2e);
 const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
 const LABEL = 6;                                              // px kept free beside the block and its plinth
+const clamp = (v, most) => Math.max(-most, Math.min(most, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Stage {
@@ -25,8 +26,11 @@ export class Stage {
     this.scene.background = backdrop();
     this.camera = new THREE.PerspectiveCamera(22, 1, 1, 4000);
     this.controls = new OrbitControls(this.camera, canvas);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.07, enablePan: false, minPolarAngle: 0.35, maxPolarAngle: 1.85, autoRotateSpeed: 0.9 });
-    this.controls.addEventListener('start', () => { this.touched = performance.now(); });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.07, screenSpacePanning: true, minPolarAngle: 0.35, maxPolarAngle: 1.85, autoRotateSpeed: 0.9 });
+    // left button or one finger turns; right button or two fingers move what is in the middle; the wheel zooms; double-click shows it all
+    this.controls.listenToKeyEvents(canvas);                  // the arrow keys move too
+    this.controls.addEventListener('start', () => { this.touched = performance.now(); this.homing = false; });
+    canvas.addEventListener('dblclick', () => this.home());
 
     this.tint = { value: new THREE.Color(0xffc88a) };          // the light base: its colour and strength, shared by all it falls on
     this.power = { value: 1 };
@@ -38,12 +42,12 @@ export class Stage {
     this.block.add(this.back, this.glass);
     this.scene.add(this.block);
 
-    this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
+    this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, dark: { value: 0 }, cloth: { value: 0 }, folds: { value: 0 }, fill: { value: 1 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
       solid: { value: 0 }, near: { value: null }, veil: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) }, tall: { value: 80 }, tint: this.tint, power: this.power,
       px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
-        attribute vec3 n; attribute float lum, rank, hid;
+        attribute vec3 n; attribute vec2 mark; attribute float lum, rank, hid;
         uniform float px, spot, reveal, solid, slack, wide, tall; uniform vec2 span, planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
@@ -54,7 +58,7 @@ export class Stage {
           vec2 r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
           return 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
         }
-        bool there(float level) { return rank < density(lum, n, hid) && position.z <= level + 0.001; }`;
+        bool there(float level) { return rank < density(lum, n, hid, mark) && position.z <= level + 0.001; }`;
     this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
@@ -167,6 +171,7 @@ export class Stage {
     g.setAttribute('n', new THREE.BufferAttribute(dots.normal, 3, true));
     g.setAttribute('lum', new THREE.BufferAttribute(dots.lum, 1, true));
     g.setAttribute('rank', new THREE.BufferAttribute(dots.rank, 1));
+    g.setAttribute('mark', new THREE.BufferAttribute(dots.mark ?? new Int8Array(dots.rank.length * 2), 2, true));
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
     this.points.geometry.dispose();
     this.points.geometry = this.cover.geometry = this.haze.geometry = g;
@@ -198,16 +203,10 @@ export class Stage {
   }
 
   setTone(tone) {
-    this.uniforms.glow.value = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8);   // the eye adapts to a denser cloud
+    // the eye adapts to a denser cloud; more dots than usual in the same place cover each other, so the light grows more slowly than their number
+    this.uniforms.glow.value = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8) * Math.pow(tone.dense || 1, -0.6);
     const u = toneUniforms(tone);
-    this.uniforms.lamp.value.fromArray(u.lamp);
-    this.uniforms.sculpt.value = u.sculpt;
-    this.uniforms.gain.value = u.gain;
-    this.uniforms.lift.value = u.lift;
-    this.uniforms.level.value = u.level;
-    this.uniforms.curve.value = u.curve;
-    this.uniforms.limb.value = u.limb;
-    this.uniforms.rear.value = u.rear;
+    for (const [k, v] of Object.entries(u)) if (k === 'lamp') this.uniforms.lamp.value.fromArray(v); else this.uniforms[k].value = v;
   }
 
   /** The laser sheet sweeping the block while the shape is being made. */
@@ -218,8 +217,18 @@ export class Stage {
     const r = this.reachNow / zoom;
     this.camera.position.set(Math.sin(yaw) * Math.cos(pitch) * r, Math.sin(pitch) * r, Math.cos(yaw) * Math.cos(pitch) * r);
     this.controls.target.set(0, 0, 0);
+    this.homing = false;
+    this.near();
     this.controls.update();
   }
+
+  /** Back to the whole crystal, from the side it is seen from now. */
+  home() { this.homing = true; }
+  /** Zoomed in or moved: there is something to come back from. */
+  away() { return this.controls.target.length() > 1 || this.camera.position.distanceTo(this.controls.target) < 0.93 * this.reachNow; }
+  /** Moves the camera nearer to or farther from what it looks at. */
+  range(k) { this.camera.position.sub(this.controls.target).multiplyScalar(k).add(this.controls.target); }
+  near() { this.controls.minDistance = this.reachNow * 0.12; this.controls.maxDistance = this.reachNow * 2; }
 
   /** The distance from which block, plinth and size labels stay inside the free part of the page, however it is turned. */
   reach() {
@@ -237,11 +246,10 @@ export class Stage {
   }
 
   fit() {
-    const dir = this.camera.position.clone().normalize();
-    this.camera.position.copy(dir.multiplyScalar(this.reach()));
-    this.reachNow = this.reach();
-    this.controls.minDistance = this.reach() * 0.25;
-    this.controls.maxDistance = this.reach() * 2;
+    const far = this.reach();                                 // a new window keeps what you were looking at, and how near
+    this.range(far / (this.reachNow || far));
+    this.reachNow = far;
+    this.near();
   }
 
   resize() {
@@ -258,7 +266,7 @@ export class Stage {
     this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, (r - l) / 2, (b - t) / 2, w, h);   // the block sits in the middle of the free part
     this.uniforms.px.value = (h * ratio) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.view2 = { w, h };
+    this.view2 = { w, h, l, r, t, b };
     this.fit();
   }
 
@@ -267,13 +275,14 @@ export class Stage {
     this.last = t;
     const gap = Math.max(...this.size.map((v, i) => Math.abs(v - this.goal[i])));
     if (gap > 0.01) {
-      const k = gap < 0.15 ? 1 : 1 - Math.exp(-dt * 9), before = this.reachNow;
-      this.size = this.size.map((v, i) => v + (this.goal[i] - v) * k);
+      const k = gap < 0.15 ? 1 : 1 - Math.exp(-dt * 9), before = this.reachNow, was = this.size, at = this.controls.target, move = at.clone();
+      this.size = was.map((v, i) => v + (this.goal[i] - v) * k);
       this.shapeBlock();
-      const far = this.reach();
-      this.camera.position.multiplyScalar(1 + (far / before - 1) * k);
-      this.reachNow = before + (far - before) * k;
-      this.controls.minDistance = far * 0.25; this.controls.maxDistance = far * 2;
+      this.reachNow = before + (this.reach() - before) * k;
+      this.range(this.reachNow / before);
+      at.set(...this.size.map((v, i) => (at.getComponent(i) * v) / was[i]));      // the same part of the crystal stays in the middle
+      this.camera.position.add(move.subVectors(at, move));
+      this.near();
     }
     const u = this.uniforms;
     let sheet = 0;
@@ -289,9 +298,25 @@ export class Stage {
     this.sheet.material.opacity += (sheet - this.sheet.material.opacity) * Math.min(1, dt * 10);
     this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
     this.controls.update();
+    this.hold(dt);
     this.look();
     this.composer.render();
     this.place();
+  }
+
+  /** What the camera looks at stays inside the crystal; `home` brings it back to the middle. */
+  hold(dt) {
+    const at = this.controls.target, was = at.clone(), [w, h, d] = this.size;
+    if (this.homing) {
+      const k = calm ? 1 : 1 - Math.exp(-dt * 9), far = this.camera.position.distanceTo(at), left = this.reachNow - far;
+      this.range((far + left * k) / far);
+      at.multiplyScalar(1 - k);
+      if (at.length() < 0.05 && Math.abs(left) < 0.3) this.homing = false;
+    }
+    at.set(clamp(at.x, w / 2), clamp(at.y, h / 2), clamp(at.z, d / 2));
+    if (at.equals(was)) return;
+    this.camera.position.add(was.subVectors(at, was));
+    this.camera.updateMatrixWorld();
   }
 
   /** Where the figure's near side is, and how thick it is with dots, seen from the camera. */
@@ -312,41 +337,10 @@ export class Stage {
     for (const [k, p] of Object.entries(at)) {
       v.set(...p).project(this.camera);
       const out = k === 'height' ? (c.x * sz >= 0 ? -30 : 30) : 0;     // clear of the edge by half its own width
-      this.labels[k].style.transform = `translate(-50%, -50%) translate(${Math.min(this.view2.w - 26, Math.max(26, ((v.x + 1) / 2) * this.view2.w + out))}px, ${((1 - v.y) / 2) * this.view2.h}px)`;
+      const { w: wide, h: high, l, r, t, b } = this.view2, y = ((1 - v.y) / 2) * high, x = Math.min(wide - 26, Math.max(26, ((v.x + 1) / 2) * wide + out));
+      this.labels[k].style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+      this.labels[k].style.visibility = x > l && x < wide - r && y > t && y < high - b ? '' : 'hidden';   // zoomed in: not under the controls
     }
-  }
-
-  /** A still from the front for the director: the block alone, square. */
-  snapshot(side = 720) {
-    const cam = new THREE.PerspectiveCamera(20, 1, 1, 3000), [w, h, d] = this.goal, t = new THREE.WebGLRenderTarget(side, side, { samples: 4, colorSpace: THREE.SRGBColorSpace });
-    cam.position.z = (Math.max(w, h) * 1.08) / 2 / Math.tan((10 * Math.PI) / 180) + d / 2;
-    const u = this.uniforms, keep = [u.px.value, u.reveal.value, this.camera, this.power.value];
-    u.px.value = side / (2 * Math.tan((10 * Math.PI) / 180));
-    u.reveal.value = 1;
-    this.plinth.visible = false;
-    this.power.value = 0.001;                                 // it judges the engraving: white dots, no coloured light
-    u.glow.value *= 6;
-    this.camera = cam;
-    this.look();
-    const r = this.renderer, px = new Uint8Array(side * side * 4);
-    r.setRenderTarget(t);
-    r.render(this.scene, cam);
-    r.readRenderTargetPixels(t, 0, 0, side, side, px);
-    r.setRenderTarget(null);
-    this.plinth.visible = true;
-    [u.px.value, u.reveal.value, this.camera, this.power.value] = keep;
-    u.glow.value /= 6;
-    t.dispose();
-    const c = document.createElement('canvas'), g = c.getContext('2d');
-    c.width = c.height = side;
-    const img = g.createImageData(side, side);
-    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
-      const a = (y * side + x) * 4, b = ((side - 1 - y) * side + x) * 4;
-      for (let k = 0; k < 3; k++) img.data[a + k] = 255 * Math.pow(px[b + k] / 255, 1 / 2.2);   // targets hold linear light
-      img.data[a + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    return c.toDataURL('image/jpeg', 0.88);
   }
 }
 

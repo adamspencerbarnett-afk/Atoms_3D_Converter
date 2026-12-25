@@ -1,5 +1,5 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
-"""The server, the picture code and the director's contract, without a graphics card or a language model.
+"""The server, the picture code and the full 3D plumbing, without a graphics card.
 Run: .venv/bin/python -m pytest -q tests"""
 import http.client
 import io
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from atoms import director, pictures, server, solid, views
+from atoms import pictures, server, solid, views
 
 
 @pytest.fixture()
@@ -83,7 +83,7 @@ def test_the_apps_own_website_may_use_it(app):
 def test_pictures_in_and_bad_files_out(app, tmp_path):
     code, body, _ = app("POST", "/api/picture", png())
     d = json.loads(body)
-    assert code == 200 and (d["width"], d["height"]) == (200, 160) and (tmp_path / d["id"] / "small.jpg").exists()
+    assert code == 200 and (d["width"], d["height"]) == (200, 160) and (tmp_path / d["id"] / "picture.png").exists()
     for bad, word in ((b"not a picture", "not a picture"), (b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 200 200\n", "not a picture"), (png(20, 20), "too small")):
         code, body, _ = app("POST", "/api/picture", bad)
         assert code == 422 and word in json.loads(body)["error"]
@@ -314,51 +314,3 @@ def test_the_bar_follows_the_engine():
     assert solid.progress(bars((12, 12), (1, 20)))[0] == "Building the shape"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12)))[0] == "Making the surface"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12), (12, 12))) == ("Closing the surface", 0.95)
-
-
-def test_whatever_a_model_says_stays_in_range():
-    c = director.clean({"reply": "x" * 900, "settings": {"size": 9999, "depth": float("nan"), "brightness": "x", "contrast": True, "sculpt": -4,
-                                                         "detail": "ultra", "kind": "solid", "block": "50 × 80 × 50", "path": "/etc/passwd"}})
-    assert c["settings"] == {"size": 145, "sculpt": 0, "kind": "solid", "block": [50, 80, 50]} and len(c["reply"]) == 600
-    assert director.clean({"settings": "no"})["settings"] == {}
-    assert "block" not in director.clean({"settings": {"block": "9999x1x1"}})["settings"]
-
-
-def test_built_in_rules():
-    say = lambda t, **now: director.ask("builtin", "chat", [], {"message": t, "settings": now})["settings"]   # noqa: E731
-    assert say("make it 80 mm please") == {"size": 80}
-    assert say("brighter and deeper", brightness=0.1, depth=0.3) == {"brightness": 0.25, "depth": 0.38}
-    assert say("use a 50x80x50 block") == {"block": [50, 80, 50]}
-    assert say("don't make it brighter, keep the size, just 20 mm less deep") == {}
-    assert say("a bit wider", width=1) == {"width": 1.1} and say("narrower", width=0.5) == {"width": 0.5}
-    assert say("brighter", brightness="x") == {"brightness": 0.15}
-    dark = director.ask("builtin", "start", [], {"facts": {"mean": 0.2, "spread": 0.15, "dark": 0.6}})["settings"]
-    assert dark["brightness"] > 0.2 and dark["contrast"] == 1 and dark["sculpt"] == 1
-
-
-def test_a_model_elsewhere_is_refused_and_the_rules_answer():
-    r = director.ask("local", "start", [b"x"], {}, {"url": "http://example.com:80", "model": "m"})
-    assert r["provider"] == "builtin" and "must run on this computer" in r["note"] and r["settings"]
-
-
-def test_a_local_model_gets_the_picture_and_is_understood():
-    seen = {}
-
-    class Model(BaseHTTPRequestHandler):
-        def do_POST(self):
-            seen.update(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            text = 'Here you go:\n```json\n{"reply": "A cat.", "settings": {"brightness": 0.2, "size": 500}}\n```'
-            data = json.dumps({"choices": [{"message": {"content": text}}]}).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def log_message(self, *a):
-            pass
-    s = HTTPServer(("127.0.0.1", 0), Model)
-    threading.Thread(target=s.handle_request, daemon=True).start()
-    r = director.ask("local", "chat", [b"jpegbytes"], {"message": "hello"}, {"url": f"http://127.0.0.1:{s.server_address[1]}", "model": "m"})
-    s.server_close()
-    assert r == {"reply": "A cat.", "settings": {"brightness": 0.2, "size": 145}, "provider": "local", "note": ""}
-    assert seen["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,") and "crystal" in seen["messages"][0]["content"]

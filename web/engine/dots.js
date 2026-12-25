@@ -116,16 +116,17 @@ function drifts(V, cell) {
 
 /**
  * mesh: { position: Float32Array (mm, x right, y up, z towards the viewer), index: Uint32Array, normal: Float32Array,
- *         lum: Float32Array (0-1 per vertex), thick?: Float32Array (mm of material behind each vertex) }
+ *         lum: Float32Array (0-1 per vertex), mark?: Float32Array (two per vertex, marks.js), thick?: Float32Array (mm of material behind each vertex) }
  * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), layers, layerGap (gap units, >= 1),
- *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use, seed, onProgress }
- * -> { count, xyz, normal, lum, rank, clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
+ *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use,
+ *      plane: mm, dots lie only at whole steps of this along the beam, so the machine works in flat layers and rounds nothing, seed, onProgress }
+ * -> { count, xyz, normal, lum, mark (Int8), rank, clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
  */
 export function layDots(mesh, o) {
-  const { position: V, index: T, normal: N, lum: L, thick } = mesh;
+  const { position: V, index: T, normal: N, lum: L, mark: K, thick } = mesh;
   const beamY = o.beam === 'y';
   const sx = 1 / o.gapXY, sy = 1 / (beamY ? o.gapZ : o.gapXY), sz = 1 / (beamY ? o.gapXY : o.gapZ);
-  const layers = Math.max(1, o.layers | 0), layerGap = Math.max(1, o.layerGap || 1.1);
+  const plane = o.plane || 0, along = beamY ? 1 : 2, layers = Math.max(1, o.layers | 0), layerGap = Math.max(1, o.layerGap || 1.1);
   const triangles = T.length / 3, inside = o.closed && layers > 1 ? insideOf(mesh, 0.6 * Math.min(o.gapXY, o.gapZ)) : null;
   const drift = layers > 1 ? drifts(V, 4 * o.gapXY) : null;
   const cdf = new Float64Array(triangles);                    // running area in gap units
@@ -142,7 +143,7 @@ export function layDots(mesh, o) {
 
   const total = area * layers;                                // the most a set at distance 1 can hold is ~0.75 a unit area
   const cap = Math.ceil(total * 1.0) + 64;
-  let P = new Float32Array(cap * 3), Nn = new Float32Array(cap * 3), Lm = new Float32Array(cap), n = 0;
+  let P = new Float32Array(cap * 3), Nn = new Float32Array(cap * 3), Lm = new Float32Array(cap), Km = K && new Int8Array(cap * 2), n = 0;
   const rand = rng(o.seed || 1);
   const lo = o.bounds ? o.bounds.min.map((v) => v - 1e-4) : [-Infinity, -Infinity, -Infinity], hi = o.bounds ? o.bounds.max.map((v) => v + 1e-4) : [Infinity, Infinity, Infinity];
   const radii = [8, 5.657, 4, 2.828, 2, 1.414, 1];
@@ -188,6 +189,12 @@ export function layDots(mesh, o) {
           }
         }
         tried++;
+        if (plane) {                                          // to the nearest layer of the machine, but not across the bounds
+          const v = beamY ? y : z;
+          let at = Math.round(v / plane) * plane;
+          if (at > hi[along] && v <= hi[along]) at -= plane; else if (at < lo[along] && v >= lo[along]) at += plane;
+          if (beamY) y = at; else z = at;
+        }
         if (!(x >= lo[0] && y >= lo[1] && z >= lo[2] && x <= hi[0] && y <= hi[1] && z <= hi[2])) { outside++; continue; }
         const X = x * sx, Y = y * sy, Z = z * sz;
         if (grid.near(P, X, Y, Z, r)) continue;
@@ -195,6 +202,7 @@ export function layDots(mesh, o) {
         P[i3] = X; P[i3 + 1] = Y; P[i3 + 2] = Z;
         Nn[i3] = nx; Nn[i3 + 1] = ny; Nn[i3 + 2] = nz;
         Lm[n] = L[ia] * w + L[ib] * u + L[ic] * v;
+        if (K) for (const c of [0, 1]) Km[n * 2 + c] = Math.round(127 * (K[ia * 2 + c] * w + K[ib * 2 + c] * u + K[ic * 2 + c] * v));
         grid.add(n, X, Y, Z);
         n++;
       }
@@ -213,15 +221,16 @@ export function layDots(mesh, o) {
       order[i] = order[j]; order[j] = h;
     }
   }
-  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n);
+  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n), mark = K && new Int8Array(n * 2);
   for (let i = 0; i < n; i++) {
     const a = order[i] * 3, b = i * 3;
     xyz[b] = P[a] / sx; xyz[b + 1] = P[a + 1] / sy; xyz[b + 2] = P[a + 2] / sz;
     normal[b] = Nn[a]; normal[b + 1] = Nn[a + 1]; normal[b + 2] = Nn[a + 2];
     lum[i] = Lm[order[i]];
+    if (K) { mark[i * 2] = Km[order[i] * 2]; mark[i * 2 + 1] = Km[order[i] * 2 + 1]; }
     rank[i] = (i + 0.5) / n;
   }
-  return { count: n, xyz, normal, lum, rank, clipped: tried ? outside / tried : 0 };
+  return { count: n, xyz, normal, lum, mark, rank, clipped: tried ? outside / tried : 0 };
 }
 
 /**

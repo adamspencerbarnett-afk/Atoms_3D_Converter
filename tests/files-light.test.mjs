@@ -89,7 +89,7 @@ test('fading the back of a full 3D shape thins only what the front hides', () =>
 });
 test('density stays between 0 and about 1 for any setting', () => {
   for (const brightness of [-1, 0, 1]) for (const contrast of [-2, 0, 5]) for (const sculpt of [0, 1, 2]) for (const dots of [0, 0.5, DOTS.most]) for (const more of [-1, 0, 1]) {
-    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, bright: more, detail: 1 + more, sharp: 2, texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
+    const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, bright: more, sharp: 2 * Math.abs(more), texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
     for (const lum of [0, 0.5, 1]) for (const mark of [-1, 0, 1]) { const d = density(lum, 0, 0, 1, u, 0, mark, mark, mark); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
   }
 });
@@ -131,7 +131,6 @@ test('texture follows the picture, folds follow the shape, and the dots carry bo
   assert.ok(count({ folds: 1.5 }, px(330)) > 1.2 * count({}, px(330)));
   assert.ok(mark(176, 2) < -30 && mark(175, 2) > 30 && mark(180, 2) === 0 && mark(172, 2) === 0, 'sharpness sees only the rim of the stripe');
   assert.ok(count({ sharp: 1.5 }, px(180)) < 0.9 * count({}, px(180)));
-  assert.equal(count({ sharp: 1.5, texture: 1, folds: 1, detail: 0 }, px(180)), count({}, px(180)), 'detail at 0 takes all three out');
   assert.equal(count({ texture: 1.5, folds: 1.5 }, 0), count({}, 0), 'nothing changes where there is nothing');
 });
 test('folds on a full 3D shape: a bump stands out, a dent lies back, a plain ball has neither', () => {

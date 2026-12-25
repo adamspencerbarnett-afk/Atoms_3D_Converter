@@ -16,7 +16,7 @@ if (b[0] === 0x1f) b = gunzipSync(b);
 const shape = addMarks(parseShape(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))), solid = shape.kind === 'solid';
 mkdirSync(here, { recursive: true });
 // the light the app starts with (START and LOOK in web/app.js)
-const light = { contrast: solid ? 1 : 0.4, sculpt: solid ? 1 : 0.4, light: [-0.4, 0.5], detail: 1, sharp: 1, texture: 0.6, folds: 0.5, limb: solid ? 0.45 : 0, fill: fillFor(DOTS.start), ...set };
+const light = { contrast: solid ? 1 : 0.4, sculpt: solid ? 1 : 0.4, light: [-0.4, 0.5], sharp: 1, texture: 0.6, folds: 0.5, limb: solid ? 0.45 : 0, fill: fillFor(DOTS.start), ...set };
 for (const size of sizes.length ? sizes.map(Number) : [30, 50, 80]) {
   const mesh = placeShape(shape, { size, depth: size * set.depth, gap: MACHINE.limitXY });
   mesh.kind = shape.kind;

@@ -20,15 +20,17 @@ every dot before it lets you save.
   its prompt, and adds yours. Click an object to get its box: drag inside it to move the object,
   a corner to resize it, an edge to stretch it, the round handle to turn it. Objects stop at the clear distance to the glass
 - All objects are laid as one: every gap also holds where they touch, and what stands behind can be faded
-- **Save** and **Load** keep the whole crystal as a project file. Undo takes back every step
+- **Delete** or a right-click takes an object out, also the last one: the crystal is then empty, ready for the next picture. Undo takes back every step
+- **Save** and **Load** keep the whole crystal as a project file. A saved project can also be added to the crystal you have open
 - Cuts out the subject, reads how deep it is, and picks spacing and layers for you
-- Live controls named after what they do: dot count, contrast, detail, light and shadow, and under **Advanced settings** skin thickness, sharpness,
+- Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, sharpness,
   clothing and texture, folds and edges, brightness, dark parts, bright parts
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
 - Shows the crystal on a light base, with exactly the dots of the file. Its light and dark follow [measurements on real crystals](docs/RESEARCH.md#screen-and-print), and
   **Dot strength** matches it to your own laser. The base's colour and strength are for looking only
+- **Machine** holds what your laser can do: its gaps, the safe limits, Dot strength and the test crystal. The window can be moved, and the crystal shows every change at once
 - Limits for newer UV lasers and older green ones, set at the closest dots people report as working, for the finest detail. You can turn them off; the app then warns you
 - Opens the shadows of the picture, evens its light and sharpens fine lines before it lays the dots
 - Saves PLY (xTool Studio), STL dots (ComMarker, SeaCAD), DXF dots (older machines) or XYZ, each with a setup sheet

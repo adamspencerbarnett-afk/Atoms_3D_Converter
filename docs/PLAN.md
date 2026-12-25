@@ -11,14 +11,15 @@ One screen. The crystal fills it; controls sit around it.
 2. **Look.** The dots glow inside a glass block that can be turned.
 3. **Say how big the glass is.** It starts at 50 x 50 x 50 mm; click a number and type.
 4. **Add more objects** with **+**, then move, resize, stretch and turn each by its box (section 10).
-5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Detail, Light and shadow. Under **Advanced settings**: the safe limits, Skin thickness,
+5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Light and shadow. Under **Advanced settings**: Skin thickness,
    Sharpness, Clothing and texture, Folds and edges, Brightness, Dark parts, Bright parts, Fade the back. Each says in a few words what it does.
    **Erase** and **Add dots** change single places of the figure by hand.
 6. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet. **Save** and **Load** keep the crystal
    itself as a project.
 
-Behind a "Machine" button, set once: newer UV or older green laser, smallest gap across and along the beam, clear distance to the glass, the test crystal,
-and Load and Save for these numbers. What the crystal is, is said on the main screen only: a work area, a zero point and a position of the crystal in the
+Behind a "Machine" button, set once: newer UV or older green laser, smallest gap across and along the beam, clear distance to the glass, the safe limits,
+Dot strength and the test crystal. The browser remembers them. Its window is not modal and can be moved, because Dot strength and the gaps are judged by looking at the
+crystal. What the crystal is, is said on the main screen only: a work area, a zero point and a position of the crystal in the
 machine were taken out, because they could contradict it. The crystal always lies on its back and zero is its middle; the setup sheet says so.
 
 ## 2. Vendor steps and who does them now
@@ -150,20 +151,20 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 | Knob | What it does | How |
 |---|---|---|
 | **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
-| **Detail** | eyes, hair, cloth and edges stand out | one knob for Sharpness, Clothing and texture, and Folds and edges together |
 | **Contrast** | light and dark parts further apart, -200 to 500 | the slope of the tone curve. Past 200 contours get clearer still, and the lightest parts lose their fine marks. Near 500 it is almost black and white |
 | **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
 | **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 10, from the surface in. The gaps stay, so every number is safe |
 | **Sharpness** | single hairs, lashes, stitches | the same as Clothing and texture, for the finest lines only |
 | **Clothing and texture** | patterns, seams, hair, eyes | is this spot lighter or darker than what is around it **in the picture** |
 | **Folds and edges** | creases, collars, fingers | is this spot higher or lower than what is around it **in the shape** |
-| **Brightness** | more or fewer dots everywhere | moves the middle of the curve; its start value comes from the picture |
+| **Brightness** | lifts or lowers dark and bright parts together | moves the middle of the curve; its start value comes from the picture |
 | **Dark parts** | black hair and cloth fill up, or stay clear | moves only the dark end of the curve |
 | **Bright parts** | more shading in light skin and white cloth, or whiter | moves only the light end of the curve |
 
 - Start values: a relief starts at contrast 40 and light 40, because its picture already holds light and shadow; full 3D at 100 and 100 (`START`, `LOOK` in app.js).
 - The curve bends softly towards white (`SOFT` in tone.js), so light skin keeps its shape instead of filling up.
-- The first Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
+- Every setting has one place. **Machine** is about the laser, the sliders about the picture. "Keep the safe limits" stands only under Machine. A Detail slider that turned Sharpness,
+  Clothing and texture, and Folds and edges together was taken out: it did nothing of its own. Projects from then keep their look (`tame` in app.js).
 - Sharpness, texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
 - A green mark under each slider is its default. A changed setting gets an arrow back to it, and "Reset all to defaults" brings back everything, the safe limits too.
 - Whatever takes longer than a blink shows a bar with what is being done and how far it is.
@@ -241,7 +242,7 @@ A dot therefore has a state: hidden by its own object (1), behind another one (2
 
 ### Projects (`project.js`)
 A project file holds the crystal, the shapes, small pictures, places, settings and strokes. Laser settings are not in it: they belong to the computer, and
-**Machine** saves them on their own. An opened object is a finished shape; to build it another way, its picture must be added again.
+the browser remembers them. An opened object is a finished shape; to build it another way, its picture must be added again.
 
 ### Next
 Text (names, dates) as an object; importing 3D files; a see-through outer object (a ship in a bottle); splitting one picture into its objects.

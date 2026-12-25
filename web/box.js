@@ -1,11 +1,13 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 // The box around the chosen object. Drag inside it: the object moves. A corner makes it larger or smaller, an edge stretches it one way, the round handle on
 // top turns it. A click on another object chooses that one, a click on empty glass puts the box away; dragging there turns the crystal as always.
+// A right-click on an object (without dragging, which moves the view) asks for its menu.
 // The page does the sums (engine/scene.js) and answers with what became possible: an object never leaves the safe part of the crystal.
 import { turner } from './engine/shape.js';
 
 const NS = 'http://www.w3.org/2000/svg', AXES = [0, 1, 2], CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]], EDGES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 const FACES = [[2, 1], [0, 2], [0, 1]];                       // the two directions of the picture on a side that looks along x, y, z
+const TYPED = 'textarea, select, input:not([type=range], [type=checkbox], [type=radio], [type=file])';      // here Delete and Backspace belong to the text
 const SNAP = 7, CLICK = 4;                                    // pixels
 const EDGE_CUT = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
 const make = (tag, to, cls) => { const e = document.createElementNS(NS, tag); if (cls) e.setAttribute('class', cls); to.append(e); return e; };
@@ -15,10 +17,10 @@ export class Box {
   /**
    * now(): the object the box is for { id, at, turn, dims: [width, height, depth] }, or null.
    * begin(): a drag starts; pull({ axis, k, pin }), move(at), turn(degrees): from where it was at the start, as far as it gets; -> a word to show; end(kept): let go, or taken back.
-   * lines(): where the middle of the object snaps to: for each axis [{ to, line }]; click(id or null); nudge(axis, mm); remove(); free(): may the box take the pointer?
+   * lines(): where the middle of the object snaps to: for each axis [{ to, line }]; click(id or null); menu(id, x, y); nudge(axis, mm); remove(); free(): may the box take the pointer?
    */
   constructor(stage, svg, does) {
-    Object.assign(this, { stage, svg, does, on: false, drag: null, press: null, fingers: new Set(), was: null });
+    Object.assign(this, { stage, svg, does, on: false, drag: null, press: null, asks: null, fingers: new Set(), was: null });
     this.back = make('path', svg, 'back'); this.face = make('path', svg, 'face'); this.guide = make('path', svg, 'guide');
     this.grips = [...CORNERS, ...EDGES].map((at) => ({ at, e: make('rect', svg, at[0] && at[1] ? 'corner' : 'edge') }));
     this.knob = make('g', svg, 'knob'); make('circle', this.knob).setAttribute('r', 13);
@@ -109,6 +111,7 @@ export class Box {
     if (e.pointerType === 'touch') this.fingers.add(e.pointerId);
     if (!this.does.free()) return;
     if (this.fingers.size > 1) { this.press = null; this.cancel(); return; }      // a second finger moves and zooms
+    this.asks = e.button === 2 ? { by: e.pointerId, x: e.clientX, y: e.clientY } : null;
     if (e.button !== 0) return;
     this.press = { by: e.pointerId, x: e.clientX, y: e.clientY };
     const hit = this.on ? this.find(e) : null;
@@ -132,6 +135,7 @@ export class Box {
   move(e) {
     const d = this.drag;
     if (this.press?.by === e.pointerId && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > (e.pointerType === 'touch' ? 2 * CLICK : CLICK)) this.press = null;
+    if (this.asks && Math.hypot(e.clientX - this.asks.x, e.clientY - this.asks.y) > CLICK) this.asks = null;
     if (!d) {
       if (e.buttons || e.pointerType === 'touch' || !this.does.free()) return;
       const hit = this.on ? this.find(e) : null;
@@ -171,7 +175,13 @@ export class Box {
   }
   up(e, dropped) {
     this.fingers.delete(e.pointerId);
-    const click = this.press?.by === e.pointerId ? this.press : null, d = this.drag;
+    const click = this.press?.by === e.pointerId ? this.press : null, d = this.drag, asks = this.asks;
+    this.asks = null;
+    if (asks?.by === e.pointerId && !dropped && this.does.free()) {      // in the box, but on a dark part of its object: that one is meant
+      const id = this.stage.hit(e.clientX, e.clientY) ?? (this.on && this.find(e) ? this.does.now().id : null);
+      if (id !== null) this.does.menu(id, e.clientX, e.clientY);
+      return;
+    }
     if (click) this.press = null;
     if (d?.by === e.pointerId) {
       if (dropped) { this.cancel(); return; }
@@ -194,8 +204,14 @@ export class Box {
   cancel() { if (this.drag) this.let(false); }
 
   key(e) {
-    if (!this.on || !this.does.free() || document.querySelector('dialog[open]') || !(e.target === this.stage.canvas || e.target === document.body || e.target.matches('.tile > [aria-pressed=true]'))) return;
-    if (e.key === 'Escape') { if (this.drag) this.cancel(); else this.does.click(null); } else if (e.key === 'Delete' || e.key === 'Backspace') this.does.remove();
+    if (!this.on || !this.does.free() || document.querySelector('dialog:modal')) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.target.matches(TYPED)) {      // also right after a slider or a button was used
+      if (!e.repeat && !this.drag) this.does.remove();        // held down it takes out one, not all
+      e.preventDefault(); e.stopPropagation();
+      return;
+    }
+    if (!(e.target === this.stage.canvas || e.target === document.body || e.target.matches('.tile > [aria-pressed=true]'))) return;
+    if (e.key === 'Escape') { if (this.drag) this.cancel(); else this.does.click(null); }
     else if (/^Arrow/.test(e.key) && !e.ctrlKey && !e.metaKey && !this.drag) {
       const { right } = this.stage.sight().view, across = Math.abs(right[0]) >= Math.abs(right[2]) ? 0 : 2, step = e.shiftKey ? 5 : 0.5;
       const [axis, by] = { ArrowLeft: [across, -Math.sign(right[across])], ArrowRight: [across, Math.sign(right[across])], ArrowUp: [1, 1], ArrowDown: [1, -1] }[e.key];

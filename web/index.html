@@ -90,7 +90,6 @@
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
   <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="5" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
-  <div class="field key"><label for="detail">Detail</label><output id="o-detail"></output><input id="detail" type="range" min="0" max="2" step="0.01" aria-describedby="n-detail"><small id="n-detail">Eyes, hair, cloth and edges stand out more. Fine-tune it under Advanced settings.</small></div>
   <div class="lamp">
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
     <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
@@ -118,13 +117,11 @@
   <details id="advanced" hidden>
     <summary>Advanced settings</summary>
     <div>
-      <label class="check"><input type="checkbox" id="hold"> Keep the safe limits</label>
-      <p id="n-hold" class="hint"></p>
       <div class="field key"><label for="layers">Skin thickness</label><output id="o-layers"></output><input id="layers" type="range" min="1" max="10" step="1" aria-describedby="n-layers"><small id="n-layers"></small></div>
       <div class="field key"><label for="sharp">Sharpness</label><output id="o-sharp"></output><input id="sharp" type="range" min="0" max="2" step="0.01" aria-describedby="n-sharp"><small id="n-sharp">The finest lines: single hairs, lashes, stitches.</small></div>
       <div class="field key"><label for="texture">Clothing and texture</label><output id="o-texture"></output><input id="texture" type="range" min="0" max="2" step="0.01" aria-describedby="n-texture"><small id="n-texture">Brings out patterns, seams, hair and eyes from the picture.</small></div>
       <div class="field key"><label for="folds">Folds and edges</label><output id="o-folds"></output><input id="folds" type="range" min="0" max="2" step="0.01" aria-describedby="n-folds"><small id="n-folds">Brings out creases and edges from the shape.</small></div>
-      <div class="field key"><label for="brightness">Brightness</label><output id="o-brightness"></output><input id="brightness" type="range" min="-1" max="1" step="0.01" aria-describedby="n-brightness"><small id="n-brightness">More or fewer dots everywhere, most of all in the middle tones.</small></div>
+      <div class="field key"><label for="brightness">Brightness</label><output id="o-brightness"></output><input id="brightness" type="range" min="-1" max="1" step="0.01" aria-describedby="n-brightness"><small id="n-brightness">Lifts or lowers dark and bright parts together.</small></div>
       <div class="field key"><label for="dark">Dark parts</label><output id="o-dark"></output><input id="dark" type="range" min="-1" max="1" step="0.01" aria-describedby="n-dark"><small id="n-dark">Right: more dots in dark hair and black cloth. Left: clearer glass there.</small></div>
       <div class="field key"><label for="bright">Bright parts</label><output id="o-bright"></output><input id="bright" type="range" min="-1" max="1" step="0.01" aria-describedby="n-bright"><small id="n-bright">Left: more shading in light skin and white cloth. Right: they shine more.</small></div>
       <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
@@ -141,9 +138,12 @@
     <div><dt>To the glass wall</dt><dd id="g-wall"></dd></div>
     <div><dt>Laser dots</dt><dd id="g-count"></dd></div>
   </dl>
-  <div class="files"><button id="p-load" class="quiet" title="Open a project you saved, or laser settings">Load</button><button id="p-save" class="quiet" title="Save the whole crystal as a project, to go on with it later" disabled>Save</button></div>
+  <div class="files"><button id="p-load" class="quiet" title="Open a project you saved, or add its objects to this crystal.">Load</button><button id="p-save" class="quiet" title="Save the whole crystal as a project, to go on with it later" disabled>Save</button></div>
   <button id="b-save" class="main" disabled>Engrave file</button>
 </footer>
+
+<!-- Right-click on an object -->
+<div id="menu" role="menu" hidden><button id="menu-delete" role="menuitem"><span></span><kbd>Del</kbd></button></div>
 
 <div id="toast" role="alert" popover="manual" hidden></div>
 
@@ -190,7 +190,7 @@
       <div class="ends"><button class="quiet" data-copy="solid">Copy prompt</button><button class="main" data-upload="solid">Upload picture</button></div>
     </section>
   </div>
-  <p class="others">Or add <button id="more-copy" class="quiet"></button><button class="quiet" data-more="portrait">Example: Portrait</button><button class="quiet" data-more="cat">Example: Cat</button></p>
+  <p class="others">Or add <button id="more-copy" class="quiet"></button><button class="quiet" data-more="portrait">Example: Portrait</button><button class="quiet" data-more="cat">Example: Cat</button><button id="more-load" class="quiet" title="The objects of a project you saved (.atoms)">Saved project</button></p>
 </dialog>
 <input id="extra" type="file" accept="image/*" multiple hidden>
 <input id="loads" type="file" accept=".atoms,.json" hidden>
@@ -231,24 +231,31 @@
   <p class="hint">Don't have it yet? <a href="../#get">Get the app</a></p>
 </dialog>
 
-<!-- Machine settings -->
+<!-- Machine settings: a window beside the crystal, which stays in sight and shows every change. It can be moved -->
 <dialog id="d-machine" aria-labelledby="t-machine">
-  <form method="dialog"><button class="x" aria-label="Close">×</button></form>
-  <h2 id="t-machine">Machine</h2>
-  <p>Set once for your laser. Dots never come closer than these gaps, and objects cannot be moved closer to the glass than the clear distance.</p>
-  <div class="grid">
-    <label for="m-type">Laser</label><select id="m-type"><option value="uv">Newer: UV, 355 nm</option><option value="green">Older: green, 532 nm</option></select>
-    <label for="m-xy">Smallest gap across, mm</label><input id="m-xy" type="number" min="0.02" max="0.5" step="0.005">
-    <label for="m-z">Smallest gap along the beam, mm</label><input id="m-z" type="number" min="0.02" max="1" step="0.01">
-    <label for="m-wall">Clear distance to the glass, mm</label><input id="m-wall" type="number" min="1" max="20" step="0.5">
+  <div id="m-grab" tabindex="0" role="group" aria-label="Machine window: drag it, or move it with the arrow keys" title="Drag to move this window">
+    <svg viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2h.01M8 2h.01M2 8h.01M8 8h.01M2 14h.01M8 14h.01"/></svg><h2 id="t-machine">Machine</h2>
+    <form method="dialog"><button class="x" aria-label="Close">×</button></form></div>
+  <div class="in">
+    <p class="hint">About your laser, not about the picture. Set once, it counts for every crystal.</p>
+    <h3>Safe distances, mm</h3>
+    <div class="grid">
+      <label for="m-type">Laser</label><select id="m-type" title="Newer lasers are UV (355 nm), older ones green (532 nm)"><option value="uv">UV (newer)</option><option value="green">Green (older)</option></select>
+      <label for="m-xy">Gap across</label><input id="m-xy" type="number" min="0.02" max="0.5" step="0.005" title="Dots never come closer than this side by side">
+      <label for="m-z">Gap along the beam</label><input id="m-z" type="number" min="0.02" max="1" step="0.01" title="Dots never come closer than this one behind the other">
+      <label for="m-wall">Clear of the glass</label><input id="m-wall" type="number" min="1" max="20" step="0.5" title="Objects cannot be moved closer to the glass wall than this">
+    </div>
+    <label class="check"><input type="checkbox" id="m-hold"> Keep the safe limits</label>
+    <p id="m-note" class="hint" role="status"></p>
+    <div class="field key" id="f-strength"><label for="m-strength">Dot strength</label><output id="o-strength"></output><input id="m-strength" type="range" min="-1" max="1" step="0.05" aria-describedby="n-strength">
+      <div id="m-steps" role="img" aria-label="The six grey steps of the test crystal, as this dot strength shows them"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <small id="n-strength">How white your laser's dots come out. It makes this page look like your crystal and never changes the file.</small></div>
+    <details id="m-about"><summary>Test crystal: find these settings</summary>
+    <p class="hint">A practice file for a spare 80 × 50 × 50 mm block. Engrave it once, and it shows what your laser can do:</p>
+    <ul class="hint"><li><b>Six patches</b>, <span id="m-gaps"></span>, with 1 to 6 marks. Find the tightest clean one and enter the next wider gap.</li>
+      <li><b>Six grey steps.</b> Light them from below in a dark room and move Dot strength until the six here look alike.</li></ul>
+    <button id="m-test" class="quiet">Save test crystal file</button></details>
   </div>
-  <label class="check"><input type="checkbox" id="m-hold"> Keep the safe limits</label>
-  <p id="m-note" class="hint" role="status"></p>
-  <p class="hint">Not sure how close your laser can go? Engrave the test crystal once: six patches, <span id="m-gaps"></span>, with 1 to 6 marks below them. Find the tightest clean patch, then enter the next wider gap.</p>
-  <div class="field key" id="f-strength"><label for="m-strength">Dot strength</label><output id="o-strength"></output><input id="m-strength" type="range" min="-1" max="1" step="0.05" aria-describedby="n-strength">
-    <div id="m-steps" role="img" aria-label="The six grey steps of the test crystal, as this dot strength shows them"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <small id="n-strength">Makes the picture here match your laser. The test crystal has these six grey steps too: light it from below in a dark room and move this until both look alike. It changes this view only, never the file.</small></div>
-  <div class="ends"><button id="m-test" class="quiet" title="The file of the test crystal, 80 × 50 × 50 mm">Test crystal</button><button id="m-load" class="quiet" title="Load laser settings from a file">Load</button><button id="m-save" class="quiet" title="Save these laser settings as a file">Save</button></div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>

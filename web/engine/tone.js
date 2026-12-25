@@ -12,7 +12,7 @@ const SOFT = 0.62;                                            // from here on li
  * s: { brightness -1..1 (evens out dark and light pictures), contrast -2..5, sculpt 0..2 (0 = the picture's own light, 1 = the lamp, 2 = a
  *      harder lamp), light [x, y],
  *      fill: the Dot count control: 1 = the start, less = fewer dots everywhere, more = up to nearly all of the set, brightest parts first;
- *      texture, folds, sharp 0..2: how much of marks.js goes into the light, detail 0..2: all three at once; dark, bright -1..1: more or fewer dots in
+ *      texture, folds, sharp 0..2: how much of marks.js goes into the light; dark, bright -1..1: more or fewer dots in
  *      dark and in bright parts;
  *      level: how full the dots must be here to look as bright as at the reference size (auto.js): over 1 more of them
  *      show; under 1 there are dots to spare, so the middle tones thin out and only highlights use them all; limb 0..1: how much
@@ -24,7 +24,7 @@ export function toneUniforms(s) {
   const r = Math.hypot(x, y);
   if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r; }
   return { lamp: [x, y, Math.sqrt(1 - x * x - y * y)], sculpt: s.sculpt, gain: s.contrast >= 0 ? 1 + 1.6 * s.contrast : s.contrast >= -1 ? 1 + 0.75 * s.contrast : 0.25 * Math.pow(0.4, -1 - s.contrast), lift: 0.45 * s.brightness,
-    dark: 0.35 * (s.dark ?? 0), high: 0.35 * (s.bright ?? 0), cloth: MARK * (s.texture ?? 0) * (s.detail ?? 1), folds: MARK * (s.folds ?? 0) * (s.detail ?? 1), fine: MARK * (s.sharp ?? 0) * (s.detail ?? 1), fill: s.fill ?? 1,
+    dark: 0.35 * (s.dark ?? 0), high: 0.35 * (s.bright ?? 0), cloth: MARK * (s.texture ?? 0), folds: MARK * (s.folds ?? 0), fine: MARK * (s.sharp ?? 0), fill: s.fill ?? 1,
     level: Math.max(1, s.level ?? 1), curve: 1.5 / Math.pow(Math.min(1, s.level ?? 1), 1.1), limb: s.limb ?? 0, rear: s.rear ?? 0, over: s.over ?? 0 };
 }
 

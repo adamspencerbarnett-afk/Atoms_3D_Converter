@@ -33,7 +33,7 @@ if (!SITE) holdOn();
 const $ = (id) => document.getElementById(id);
 // `at`: its middle, mm from the middle of the crystal. `layers`: null = the usual skin for this kind of shape. `brightness` starts at what evens
 // out the picture.
-const START = { size: 40, depth: 0.38, width: 1, deep: 1, turn: 0, at: [0, 0, 0], dots: DOTS.start, contrast: 0.4, detail: 1, sculpt: 0.4, light: [-0.4, 0.5], layers: null, sharp: 1, texture: 0.6, folds: 0.5, brightness: 0, dark: 0, bright: 0, rear: false };
+const START = { size: 40, depth: 0.38, width: 1, deep: 1, turn: 0, at: [0, 0, 0], dots: DOTS.start, contrast: 0.4, sculpt: 0.4, light: [-0.4, 0.5], layers: null, sharp: 1, texture: 0.6, folds: 0.5, brightness: 0, dark: 0, bright: 0, rear: false };
 // A relief shows its picture, so the lamp only helps: a strong one blackens the eyes. A full figure is a sculpture: the lamp makes its shape.
 const LOOK = { relief: { contrast: START.contrast, sculpt: START.sculpt }, solid: { contrast: 1, sculpt: 1 } };
 const MOST = 12;                                              // objects in one crystal
@@ -48,6 +48,7 @@ const object = (o) => ({ id: ++ids, source: null, name: 'crystal', photo: null, 
   set: same(START), start: same(START), plan: null, frame: null, laid: null, no: null, lit: 0, behind: 0, out: 0, ...o });
 const state = { block: [...CRYSTAL.start], objects: [], over: true, machine: known(stored('machine', {})), status: { solid: false }, check: null, good: false, turn: 0 };      // over: fade what stands behind another object
 let me = object({});                                          // before the first picture: nobody, with the usual settings
+const nobody = () => object({ note: 'The crystal is empty. Add a picture or a saved project with the plus button.' });
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
 document.body.classList.add('empty');
 
@@ -133,8 +134,8 @@ const stands = (o) => { const r = room(o); return { min: r.min.map((v, k) => v +
 const wishOf = (o) => wishFor(o.set, kindOf(o), state.machine, o.plan?.need);
 const crystal = (list = ready()) => JSON.stringify([state.block, state.machine.wall, list.map((o) => [o.id, o.shape.key, wishOf(o), o.set.at])]);
 const tone = (o) => {
-  const { brightness, contrast, detail, sculpt, light, sharp, texture, folds, dark, bright, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
-  return { brightness, contrast, detail, sculpt, light, sharp, texture, folds, dark, bright, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
+  const { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
+  return { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
 };
 const tones = () => Object.fromEntries(ready().map((o) => [o.id, tone(o)]));
 let laidFor = null, layNo = 0, layDone = false;               // the crystal the dots on the stage answer; is it the final set?
@@ -166,7 +167,7 @@ lightControls($('light'), stage);
 /** Lays the dots of every object that has changed, and checks all of them together. Resolves when they are on the stage and checked. play: objects that are new. */
 async function lay({ play = [], draft = true } = {}) {
   const list = ready();
-  if (!list.length) return;
+  if (!list.length) { bare(); return; }
   const no = ++layNo, sent = list.map((o) => ({ id: o.id, shape: o.shape, kind: o.kind, set: same(o.set), edits: o.edits.slice(), plan: o.plan })), block = [...state.block], before = crystal();
   layDone = false;
   safe('wait', 'Laying dots…');
@@ -216,6 +217,18 @@ async function lay({ play = [], draft = true } = {}) {
     if (no === layNo) { document.body.classList.remove('busy'); if (shown && !spacing && !building()) unbusy(500); }
     gate();
   }
+}
+/** No object with dots is left: the glass is empty, and whatever is still being laid is not wanted any more. */
+function bare() {
+  layNo++; laidFor = null; layDone = false; state.good = false; state.check = null; state.risks = [];
+  if (brush.mode) pick('');
+  stage.only([]);
+  stage.setBlock(state.block);
+  document.body.classList.remove('busy');
+  for (const k of ['g-gap', 'g-wall', 'g-count']) $(k).textContent = '–';
+  $('f-over').hidden = true;
+  if (!building()) { stage.scan(false); busy(''); safe('', 'The crystal is empty.'); }
+  gate();
 }
 /** The dots the file will have. One question at a time; a slider that has moved on asks again. */
 let counting = false, stale = false;
@@ -334,9 +347,9 @@ function paintTools() {
   $('t-size').style.setProperty('--at', `${$('t-size').value * 100}%`);
   const [mouse, touch, rest] = $('h-view').childNodes, add = brush.mode === 'add';
   mouse.textContent = brush.mode ? `Drag on the figure to ${add ? 'add dots' : 'erase'}, beside it to turn. Right-drag moves, wheel zooms. Click ${add ? 'Add dots' : 'Erase'} again to stop.`
-    : box.on ? 'Drag inside the box to move it, a corner to resize, an edge to stretch, the round handle to turn it.' : 'Drag to turn, right-drag to move, wheel to zoom. Click the figure to resize or move it.';
+    : !ready().length ? 'Drag to turn, right-drag to move, wheel to zoom.' : box.on ? 'Drag the box to move it, a corner to resize, an edge to stretch, the round handle to turn. Delete takes it out.' : 'Drag to turn, right-drag to move, wheel to zoom. Click the figure to resize or move it.';
   touch.textContent = brush.mode ? `One finger on the figure ${add ? 'adds dots' : 'erases'}, beside it turns. Two fingers move and zoom.`
-    : box.on ? 'Drag inside the box to move it, a corner to resize, an edge to stretch.' : 'One finger turns, two fingers move and zoom. Tap the figure to resize or move it.';
+    : !ready().length ? 'One finger turns, two fingers move and zoom.' : box.on ? 'Drag inside the box to move it, a corner to resize, an edge to stretch.' : 'One finger turns, two fingers move and zoom. Tap the figure to resize or move it.';
   rest.textContent = brush.mode || box.on ? '' : ' The view never changes the file.';
 }
 const phone = matchMedia('(max-width: 820px)'), arrange = () => (phone.matches ? $('look').after($('tools')) : $('advanced').before($('tools')));      // on a phone right under the crystal
@@ -350,9 +363,9 @@ $('t-size').addEventListener('input', resize);
 $('t-undo').addEventListener('click', () => step(steps, undone));
 $('t-clear').addEventListener('click', () => { me.edits = []; mark(); respace(me); });
 addEventListener('keydown', (e) => {
-  if (!ready().length || document.querySelector('dialog[open]') || e.target.matches('input[type=text], input[type=number], textarea')) return;
+  if (!(ready().length || steps.length || undone.length) || document.querySelector('dialog:modal') || e.target.matches('input[type=text], input[type=number], textarea')) return;
   const key = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); step(undone, steps); } else if (ctrl && key === 'z') { e.preventDefault(); step(steps, undone); } else if (e.key === 'Escape' && brush.mode) pick('');
+  if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); step(undone, steps); } else if (ctrl && key === 'z') { e.preventDefault(); step(steps, undone); } else if (e.key === 'Escape' && brush.mode) { e.preventDefault(); pick(''); }
   else if ((e.key === '[' || e.key === ']') && brush.mode) { $('t-size').value = +$('t-size').value + (e.key === ']' ? 0.05 : -0.05); resize(); }
 });
 
@@ -377,6 +390,7 @@ const box = new Box(stage, $('box'), {
     return middle;
   },
   click: (id) => { if (id === null) frame(false); else choose(byId(id)); },
+  menu: (id, x, y) => menu(byId(id), x, y),
   nudge: (axis, by) => { const at = [...me.set.at]; at[axis] += by; change({ at }); mark(); },
   remove: () => remove(me),
 });
@@ -412,7 +426,7 @@ const wordOf = (p) => JSON.stringify([p.block, p.over, p.objects.map((o) => [o.i
 function mark() {
   const next = picture();
   if (now && wordOf(now) === wordOf(next)) return;
-  if (now?.objects.length) steps.push(now);
+  if (now && (now.objects.length || steps.length)) steps.push(now);      // an empty crystal is a step too, but not the start page
   if (steps.length > 40) steps.shift();
   now = next; undone.length = 0;
   tidy();
@@ -426,11 +440,12 @@ function step(from, to) {
   for (const o of list) o.turn++;                             // a shape that is being built for it is not wanted any more
   state.block = [...now.block]; state.over = now.over;
   state.objects = [...list, ...had.filter((o) => !list.includes(o) && !o.shape && o.building)];
-  me = byId(now.me) ?? byId(me.id) ?? state.objects[0];
+  me = byId(now.me) ?? byId(me.id) ?? state.objects[0] ?? nobody();
   if (!building()) busy('');
   for (const o of ready()) { fitIn(o); pose(o); }
-  paint(); paintTools();
-  frame(box.on);
+  paint();
+  frame(box.on && ready().length > 0);
+  paintTools();
   return lay();
 }
 /** A shape goes to the engine. `coming`: keys whose object does not carry them yet, so that a change made meanwhile does not throw them away. */
@@ -480,7 +495,7 @@ for (const [id, label, k] of SIDES_OF) {
 // ------------------------------------------------------------------------------------------------ the controls
 /** The sliders, and where each stands for given settings. The ball belongs to Light and shadow. */
 const DIALS = { size: (s) => Math.min(me.max, s.size), depth: (s) => s.depth, width: (s) => Math.log2(s.width), deep: (s) => Math.log2(s.deep), turn: (s) => s.turn, near: (s) => s.at[2], dots: (s) => s.dots, contrast: (s) => s.contrast,
-  detail: (s) => s.detail, sculpt: (s) => s.sculpt, layers: (s) => s.layers ?? LAYERS[kindOf(me)], sharp: (s) => s.sharp, texture: (s) => s.texture, folds: (s) => s.folds, brightness: (s) => s.brightness, dark: (s) => s.dark, bright: (s) => s.bright };
+  sculpt: (s) => s.sculpt, layers: (s) => s.layers ?? LAYERS[kindOf(me)], sharp: (s) => s.sharp, texture: (s) => s.texture, folds: (s) => s.folds, brightness: (s) => s.brightness, dark: (s) => s.dark, bright: (s) => s.bright };
 const moved = (k) => Math.abs(DIALS[k](me.set) - DIALS[k](me.start)) > (k === 'near' || k === 'size' ? 0.05 : 0.004) || (k === 'sculpt' && me.set.light.some((v, i) => Math.abs(v - me.start.light[i]) > 0.004));
 /** What a slider's value means for the settings. */
 const meant = (k, v) => (k === 'near' ? { at: [me.set.at[0], me.set.at[1], v] } : { [k]: v });
@@ -508,12 +523,10 @@ function paint() {
   $('o-near').textContent = `${s.at[2] > 0.05 ? '+' : ''}${mm(s.at[2] || 0)}`;
   const real = me.shape ? dims(me.shape, s) : [];
   for (const [k, i] of [['width', 0], ['deep', 2], ['depth', 2]]) $('o-' + k).textContent = me.shape ? `${mm(real[i])} mm` : '';
-  $('hold').checked = !state.machine.free;
-  $('b-machine').textContent = `Machine: ${state.machine.type === 'uv' ? 'UV' : 'green'}`;
-  $('n-hold').className = state.machine.free ? 'warn' : 'hint';
-  $('n-hold').textContent = state.machine.free ? 'Off. Dot count can go past the red line. For a spare piece only.' : 'Dots never come closer than lasers like yours are known to manage.';
+  $('b-machine').textContent = `Machine: ${state.machine.type === 'uv' ? 'UV' : 'green'}${state.machine.free ? ', limits off' : ''}`;
+  $('b-machine').classList.toggle('warn', state.machine.free);
   paintDots();
-  for (const k of ['detail', 'sculpt', 'sharp', 'texture', 'folds']) $('o-' + k).textContent = Math.round(s[k] * 100);
+  for (const k of ['sculpt', 'sharp', 'texture', 'folds']) $('o-' + k).textContent = Math.round(s[k] * 100);
   for (const k of ['contrast', 'brightness', 'dark', 'bright']) $('o-' + k).textContent = pct(s[k]);
   const round = kindOf(me) === 'solid', own = Boolean(me.source);      // an example or an opened object is a finished shape: nothing to build from
   $('f-depth').hidden = round;
@@ -531,6 +544,7 @@ function paint() {
   $('f-rear').hidden = !round;
   $('rear').checked = s.rear;
   $('over').checked = state.over;
+  for (const e of [...$('panel').children, ...document.querySelectorAll('#tools .tool'), $('advanced')]) if (!e.matches('.crystal')) e.inert = !state.objects.length;      // nothing there to change
   paintBlock();
   paintTiles();
   const [x, y] = s.light;
@@ -551,7 +565,7 @@ function change(patch, { live = false } = {}) {
   if (settled()) { readings(); return Promise.resolve(); }    // moved and brought back, or only the light has changed
   return lay();
 }
-const LIVE = ['size', 'depth', 'contrast', 'detail', 'sculpt', 'layers', 'sharp', 'texture', 'folds', 'brightness', 'dark', 'bright', 'turn', 'near'];
+const LIVE = ['size', 'depth', 'contrast', 'sculpt', 'layers', 'sharp', 'texture', 'folds', 'brightness', 'dark', 'bright', 'turn', 'near'];
 for (const id of LIVE) $(id).addEventListener('input', (e) => change(meant(id, +e.target.value), { live: true }));
 $('dots').addEventListener('input', (e) => change({ dots: state.machine.free ? +e.target.value : Math.min(DOTS.safe, e.target.value) }, { live: true }));
 for (const id of ['width', 'deep']) $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 && e.target.matches(':active') ? 1 : 2 ** e.target.value }, { live: true }));      // half to double, true in the middle, which a drag finds easily
@@ -579,11 +593,10 @@ $('rear').addEventListener('change', () => { change({ rear: $('rear').checked })
 $('over').addEventListener('change', () => { state.over = $('over').checked; for (const o of ready()) relight(o); mark(); });
 $('cut').addEventListener('change', () => { me.cut = $('cut').checked; build(me); });
 /** The safe limits on or off, wherever it is asked. Back on, nothing stays past them. */
-const hold = (on) => setMachine(clean({ ...state.machine, free: !on }));
-$('hold').addEventListener('change', () => hold($('hold').checked));
+const hold = (on) => { setMachine(clean({ ...state.machine, free: !on })); showMachine(); };
 $('b-reset').addEventListener('click', () => {
   const m = state.machine, s = safeFor(m);
-  if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', kept(m)); }      // closer gaps typed under Machine are the user's own: they stay
+  if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', kept(m)); showMachine(); }      // closer gaps typed under Machine are the user's own: they stay
   Object.assign(me, { set: same(me.start), auto: state.objects.length === 1, want: usualSize(me) });
   change({});
   mark();
@@ -600,43 +613,56 @@ function paintTiles() {
   const row = $('objects'), key = JSON.stringify([me.id, state.objects.map((o) => [o.id, o.name, o.building, Boolean(o.photo)])]);
   if (row.dataset.key === key) return;                        // sliders call this often
   row.dataset.key = key;
-  const many = state.objects.length > 1, held = row.contains(document.activeElement) && document.activeElement !== $('b-plus');
+  const held = row.contains(document.activeElement) && document.activeElement !== $('b-plus');
   row.classList.toggle('many', state.objects.length > 2);
   row.replaceChildren(...state.objects.map((o) => {
     const tile = document.createElement('div'), b = document.createElement('button'), img = new Image();
     tile.className = 'tile' + (o === me ? ' on' : '') + (o.building ? ' building' : '');
     img.alt = o.name; img.draggable = false;
     if (o.photo) img.src = pictureOf(o);
-    b.title = many ? `${o.name}: choose it. Delete takes it out` : o.name;
+    b.title = `${o.name}: choose it. Delete takes it out`;
     b.setAttribute('aria-pressed', o === me);
     b.append(img);
     b.addEventListener('click', () => choose(o));
-    tile.append(b);
-    if (many) {
-      const x = document.createElement('button');
-      x.className = 'away'; x.textContent = '×'; x.title = `Take ${o.name} out`; x.setAttribute('aria-label', x.title);
-      x.addEventListener('click', () => remove(o));
-      tile.append(x);
-    }
+    const x = document.createElement('button');
+    x.className = 'away'; x.textContent = '×'; x.title = `Take ${o.name} out`; x.setAttribute('aria-label', x.title);
+    x.addEventListener('click', () => remove(o));
+    tile.append(b, x);
+    tile.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(o, e.clientX, e.clientY); });
     return tile;
   }), $('b-plus'));
   if (held) row.querySelector('[aria-pressed=true]')?.focus();      // the arrows and Delete go on working there (box.js)
   $('b-plus').disabled = state.objects.length >= MOST;
-  $('more-copy').textContent = `Copy of ${me.name}`;
+  $('more-copy').textContent = `Copy of ${me.name}`; $('more-copy').hidden = !me.shape;
 }
-/** Takes an object out of the crystal; one always stays. */
+/** Takes an object out of the crystal. After the last one the crystal is empty, ready for the next picture. */
 function remove(o) {
-  if (state.objects.length < 2 || !state.objects.includes(o)) return;
+  $('menu').hidden = true;
+  if (!state.objects.includes(o)) return;
   const at = state.objects.indexOf(o), name = o.name;
   o.turn++;
   state.objects = state.objects.filter((v) => v !== o);
-  if (!building()) busy('');
-  choose(me === o ? state.objects[Math.max(0, at - 1)] : me, box.on);
+  if (!building()) { busy(''); stage.scan(false); }
+  choose(me === o ? state.objects[Math.max(0, at - 1)] ?? nobody() : me, box.on);
   paint();
   mark();
-  toast(`${name} is out of the crystal. Undo brings it back.`, true);
-  return ready().length ? lay() : undefined;
+  toast(`${name} is out of the crystal.${o.shape ? ' Undo brings it back.' : ''}`, true);
+  return lay();
 }
+/** The menu of an object, where it was right-clicked. */
+function menu(o, x, y) {
+  if (!o) return;
+  choose(o);
+  const e = $('menu'), b = $('menu-delete');
+  b.firstElementChild.textContent = `Delete ${o.name}`;
+  e.hidden = false;
+  e.style.left = `${Math.max(8, Math.min(x, innerWidth - e.offsetWidth - 8))}px`; e.style.top = `${Math.max(8, Math.min(y, innerHeight - e.offsetHeight - 8))}px`;
+  b.onclick = () => { remove(o); $('view').focus({ preventScroll: true }); };
+  b.focus({ preventScroll: true });
+}
+$('menu').addEventListener('contextmenu', (e) => e.preventDefault());
+$('menu').addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); $('menu').hidden = true; $('view').focus({ preventScroll: true }); } });
+for (const does of ['pointerdown', 'wheel', 'resize', 'blur']) addEventListener(does, (e) => { if (does === 'blur' ? e.target === window : !(e.target instanceof Node && $('menu').contains(e.target))) $('menu').hidden = true; }, { capture: true, passive: true });
 /** Finds a place for an object that is new, and its size. The first one fills most of the crystal; the next ones start at half of what fits. */
 function place(o, size) {
   const others = ready().filter((v) => v !== o);
@@ -659,6 +685,7 @@ for (const b of document.querySelectorAll('[data-upload]')) b.addEventListener('
 $('extra').addEventListener('change', (e) => { $('d-add').close(); open([...e.target.files], 'add', chosen); e.target.value = ''; });
 for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => copy($('ask-' + b.dataset.copy)));
 for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { $('d-add').close(); example(b.dataset.more, true); });
+$('more-load').addEventListener('click', () => { $('d-add').close(); if (!full()) pickFile('add'); });
 $('more-copy').addEventListener('click', () => {
   $('d-add').close();
   if (!me.shape || state.objects.length >= MOST) return;
@@ -678,7 +705,7 @@ const whereTo = () => ask('Where should this picture go?', 'Add it as one more o
 async function open(files, how, way) {
   const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
-  if (isProject(file)) { load(file); return; }
+  if (isProject(file)) { load(file, how); return; }
   if (![file, ...sides].every(isPicture)) { toast('That file is not a picture. Use JPG, PNG or WebP.'); return; }
   if (state.objects.length) how ??= await whereTo(); else how = 'new';
   if (!how || (how === 'add' && full())) return;
@@ -710,7 +737,8 @@ function enter(o, how) {
   const first = how !== 'add' || !state.objects.length;
   if (first) {
     for (const v of state.objects) v.turn++;
-    state.objects = []; steps.length = undone.length = 0; now = null; laidFor = null; layNo++; layDone = false; state.good = false;
+    if (state.objects.length) { steps.length = undone.length = 0; now = null; }      // into a crystal that was emptied: Undo still knows what was there
+    state.objects = []; laidFor = null; layNo++; layDone = false; state.good = false;
     document.body.classList.remove('empty', 'busy');
     document.body.classList.add('ready');
     for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'objects', 'tools']) $(k).hidden = false;
@@ -924,7 +952,7 @@ async function copy(box) {
 /** A picture dropped or pasted. Over the window of the plus button it becomes one more object, of the kind it was dropped on. */
 function given(files, spot) {
   const adds = $('d-add').open;
-  if (!files.length || (!adds && document.querySelector('dialog[open]'))) return;
+  if (!files.length || (!adds && document.querySelector('dialog:modal'))) return;
   if (adds) $('d-add').close();
   open(files, adds ? 'add' : undefined, adds ? spot.closest?.('[data-way]')?.dataset.way : undefined);
 }
@@ -1003,15 +1031,15 @@ $('p-save').addEventListener('click', async () => {
   } catch (e) { toast(e.message); }
   unbusy(500);
 });
-/** A file from any Load button, or dropped on the page: a project, or laser settings. */
-async function load(file) {
+/** A file from any Load button, or dropped on the page: a project, or laser settings as an earlier version saved them. how: 'add' puts what is in a project into this crystal; not said: the user is asked. */
+async function load(file, how) {
   if (!file) return;
   try {
     const [a, b] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
-    if (a === 0x1f && b === 0x8b) { await openProject(file); return; }
+    if (a === 0x1f && b === 0x8b) { await openProject(file, how); return; }
     let got = null;
     try { got = JSON.parse(await file.text()); } catch { /* something else */ }
-    if (!SAFE[got?.laser?.type]) throw new Error('This file is neither a project nor laser settings of this app.');
+    if (!SAFE[got?.laser?.type]) throw new Error('This is not a project file of this app.');
     setMachine(clean(later(got.laser)));
     showMachine();
     toast('The laser settings are loaded.', true);
@@ -1021,14 +1049,17 @@ async function load(file) {
 function tame(raw, base) {
   const s = same(base), num = (k, a, b) => { if (Number.isFinite(raw?.[k])) s[k] = Math.min(b, Math.max(a, raw[k])); };
   num('size', 0.1, CRYSTAL.most); num('depth', ...RANGE.depth); num('width', ...RANGE.width); num('deep', ...RANGE.deep); num('turn', -180, 180); num('dots', 0, state.machine.free ? DOTS.most : DOTS.safe);
-  num('contrast', -2, 5); num('sculpt', 0, 2); num('detail', 0, 2); num('sharp', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('brightness', -1, 1); num('dark', -1, 1); num('bright', -1, 1);
+  num('contrast', -2, 5); num('sculpt', 0, 2); num('sharp', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('brightness', -1, 1); num('dark', -1, 1); num('bright', -1, 1);
+  if (raw?.detail >= 0) for (const k of ['sharp', 'texture', 'folds']) if (Number.isFinite(raw[k])) s[k] = Math.min(2, s[k] * raw.detail);      // projects from when one more slider turned these three together
   s.layers = Number.isInteger(raw?.layers) ? Math.min(LAYERS.most, Math.max(1, raw.layers)) : null;
   s.rear = Boolean(raw?.rear);
   for (const [k, n, most] of [['light', 2, 0.98], ['at', 3, CRYSTAL.most]]) if (Array.isArray(raw?.[k]) && raw[k].length === n && raw[k].every((v) => Math.abs(v) <= most)) s[k] = [...raw[k]];
   return s;
 }
-async function openProject(file) {
-  if (state.objects.length && !await ask('Open this project?', 'It takes the place of the crystal you have now.', [['Open the project', true]])) return;
+async function openProject(file, how) {
+  if (!state.objects.length) how = 'new';
+  how ??= await ask('Where should this project go?', 'Add its objects to the crystal you have now, or open it in place of that crystal.', [['Add to this crystal', 'add'], ['Open it instead', 'new']]);
+  if (!how || (how === 'add' && full())) return;
   busy('Opening the project', 0.2);
   const p = await unpack(file), list = Array.isArray(p.objects) ? p.objects.slice(0, MOST) : [];
   if (p.app !== APP_NAME || !list.length || !list.every((o) => o.bytes instanceof Uint8Array)) throw new Error('This is not a project file of this app.');
@@ -1043,6 +1074,7 @@ async function openProject(file) {
       set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 1 ? raw.share : 0.5, edits }));
     busy('Opening the project', 0.2 + (0.6 * (i + 1)) / list.length);
   }
+  if (how === 'add') { for (const s of shapes.values()) coming.delete(s.key); await join(made); return; }
   const least = leastSide();
   state.block = sides.map((v) => Math.min(CRYSTAL.most, Math.max(least, v)));
   state.over = p.over !== false;
@@ -1055,8 +1087,30 @@ async function openProject(file) {
   mark();
   paint();
 }
-for (const id of ['p-load', 'm-load', 'start-load']) $(id).addEventListener('click', () => $('loads').click());
-$('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; load(f); });
+/** Objects of a saved project come into the crystal that is there, each with its own settings: at its saved size if there is room beside the others, else smaller. */
+async function join(made) {
+  const come = made.slice(0, MOST - state.objects.length), left = made.length - come.length;
+  for (const o of come) {
+    const usual = o.start, others = ready();
+    o.auto = false;
+    state.objects.push(o);
+    place(o, o.set.size);
+    const a = stands(o);
+    if (others.map(stands).some((b) => a.min.every((v, k) => v < b.max[k] - 0.5 && b.min[k] < a.max[k] - 0.5))) { o.share = 0.5; place(o, Math.min(o.set.size, usualSize(o))); }
+    o.start = { ...usual, at: [...o.set.at], size: o.start.size };
+  }
+  if (come.length) choose(come[0], false);
+  paint();
+  await lay({ play: come });
+  if (come.length && state.objects.includes(come[0])) choose(come[0]);
+  mark();
+  paint();
+  if (left) toast(`A crystal can hold ${MOST} objects: ${left} of the project ${left > 1 ? 'were' : 'was'} left out.`);
+}
+let loadHow;
+function pickFile(how) { loadHow = how; $('loads').click(); }
+for (const id of ['p-load', 'start-load']) $(id).addEventListener('click', () => pickFile());
+$('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; load(f, loadHow); });
 
 // ------------------------------------------------------------------------------------------------ the machine
 /** Laser settings from a file or an earlier visit: only what the page knows, inside what its fields allow. */
@@ -1094,12 +1148,12 @@ $('m-strength').addEventListener('input', (e) => { state.machine.strength = 2 **
 $('m-strength').addEventListener('change', () => store('machine', kept(state.machine)));
 function noteMachine(raised) {
   const { type, free } = state.machine, s = SAFE[type], values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
-  const from = `The closest that makers and users of ${type === 'uv' ? 'UV' : 'green'} lasers report as working. Your power, lens and glass decide, so engrave the test crystal first`;
   $('m-note').className = free ? 'risk' : 'hint';
   for (const [id, least] of [['m-xy', s.limitXY], ['m-z', s.limitZ], ['m-wall', s.wall]]) $(id).classList.toggle('under', free && +$(id).value < least);
-  $('m-note').textContent = free ? `Safe limits are off. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`
-    : `${raised ? `${raised} ` : ''}Closest for this laser: ${values}. ${from}. Wider is always safer.`;
+  $('m-note').textContent = free ? `Safe limits are off: closer gaps count here, and Dot count can go past its red line. Below ${values}, dots can join up, turn cloudy or break the crystal. Use a spare piece, low power and laser glasses.`
+    : `${raised ? `${raised} ` : ''}The closest reported to work with ${type === 'uv' ? 'UV' : 'green'} lasers: ${values}. Wider is safer.`;
   $('m-gaps').textContent = type === 'uv' ? '0.03 to 0.08 mm' : '0.05 to 0.12 mm';
+  if (win.open) putWindow();                                  // its height has changed
 }
 /** New laser settings count at once, for every object in the crystal. */
 function setMachine(m) {
@@ -1122,11 +1176,35 @@ for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('ch
   showMachine();
   noteMachine(asked.limitXY < m.limitXY || asked.limitZ < m.limitZ || asked.wall < m.wall ? 'Raised to the safe limit.' : asked.wall > m.wall ? `At most ${mm(m.wall)} mm in this crystal, so that something still fits.` : '');
 });
-$('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
-$('m-save').addEventListener('click', () => {
-  const { type, free, limitXY, limitZ, wall, strength } = state.machine;
-  download(new Blob([JSON.stringify({ app: APP_NAME, laser: kept({ type, free, limitXY, limitZ, wall, strength }) }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
+// Its window leaves the page in use, so that the crystal shows every change. It is moved by its top bar and remembers its place; on a phone it is a sheet below the crystal (style.css).
+const win = $('d-machine'), grip = $('m-grab'), EDGE = 8;
+let winAt = stored('machineAt', null), pulls = null;
+if (!winAt?.every?.(Number.isFinite)) winAt = [12, 62];       // over the left column: the crystal stays free
+function putWindow([x, y] = winAt) {
+  const at = [Math.max(EDGE, Math.min(x, innerWidth - win.offsetWidth - EDGE)), Math.max(EDGE, Math.min(y, innerHeight - win.offsetHeight - EDGE))];
+  win.style.setProperty('--x', `${at[0]}px`); win.style.setProperty('--y', `${at[1]}px`);
+  return at;
+}
+const keepWindow = (at) => { winAt = putWindow(at); store('machineAt', winAt); };
+grip.addEventListener('pointerdown', (e) => {
+  if (e.button || phone.matches || e.target.closest('button')) return;
+  const r = win.getBoundingClientRect();
+  pulls = [e.clientX - r.left, e.clientY - r.top];
+  grip.setPointerCapture(e.pointerId);
 });
+grip.addEventListener('pointermove', (e) => { if (pulls) keepWindow([e.clientX - pulls[0], e.clientY - pulls[1]]); });
+grip.addEventListener('lostpointercapture', () => { pulls = null; });
+grip.addEventListener('keydown', (e) => {
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], r = win.getBoundingClientRect(), by = e.shiftKey ? 60 : 12;
+  if (!d || e.target !== grip || phone.matches) return;
+  e.preventDefault();
+  keepWindow([r.left + d[0] * by, r.top + d[1] * by]);
+});
+addEventListener('resize', () => { if (win.open) putWindow(); });
+$('m-about').addEventListener('toggle', () => { if (win.open) putWindow(); });
+win.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); win.close(); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && win.open && !e.defaultPrevented && !document.querySelector('dialog:modal')) win.close(); });      // after the brush and the box, which take Escape first
+$('b-machine').addEventListener('click', () => { if (win.open) { win.close(); return; } win.show(); showMachine(); });
 $('m-test').addEventListener('click', async () => { const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 
 // ------------------------------------------------------------------------------------------------ start

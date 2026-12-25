@@ -10,7 +10,8 @@ engraving) and clear optical crystal such as K9 or BK7. A CO2, diode or normal f
 > yet. **Do the test crystal first.**
 
 ## 1. Tell the app about your machine
-Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/web/)):
+Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/web/)). It holds what your laser can do; the sliders on the page shape
+the picture. Drag the window by its top bar to see the crystal while you change something. The browser remembers these settings.
 - **Laser:** newer UV (355 nm, such as the xTool F2 Ultra UV), where the app starts, or older green (532 nm). This sets the safe limits:
 
 | Laser | Gap across | Gap along the beam | Clear distance to the glass |
@@ -22,15 +23,16 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 - Careful start for a green laser: a [laboratory test](https://arxiv.org/abs/2512.20506) on BK7 glass found cracks closer than 0.09 mm across and 0.27 mm along
   the beam. If your test crystal cracks, enter those two numbers. Power counts here: in that test a crack grew from about 0.12 mm to 0.23 mm along the beam between
   low and full power. If dots join up along the beam, lower the power first, or enter 0.20 mm along the beam.
-- **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
+- **Keep the safe limits:** on, the app never goes below them. Off, you can enter closer gaps here, or push
   **Dot count** past its red line. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
   the file name. Use a spare piece and low power.
 - **Clear distance to the glass:** how far every dot stays from the walls. No object in the crystal can be moved or pulled closer. The page draws this
   limit as thin lines in the crystal, and they turn amber when an object reaches it.
-- **Save** keeps these numbers in a small file, **Load** brings them back: one file for each laser, or to take them to another computer.
 
 ## 2. Engrave the test crystal
-1. In **Machine**, choose **Test crystal**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each, and above them
+It is a practice file, not a picture. It answers two questions about your laser: how close its dots can go, and how white they come out.
+
+1. In **Machine**, open **Test crystal** and choose **Save test crystal file**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each, and above them
    six grey steps.
 2. Engrave it in an 80 x 50 x 50 mm block, with the power your maker recommends for inner engraving.
 3. Look at the patches in strong side light. Reject any with cracks, joined-up dots or a yellow haze.

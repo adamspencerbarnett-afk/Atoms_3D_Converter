@@ -108,7 +108,7 @@ A 3D photo made on Atomm with its strongest settings was measured dot by dot (1,
 - Each dot carries a grey value, and there are also more dots where it is light. A web page can draw the grey; a laser makes every dot the same.
   Drawn that way, the light parts are solid white. So the preview is a picture of the model, not of the finished crystal.
 - What does carry over is how the picture was prepared: shadows opened (average light 30 before, 82 to 97 after, of 255), light evened, fine lines sharpened. The app
-  now does that by itself (`tone` in `atoms/pictures.py`), with Detail, Sharpness, Brightness, Dark parts and Bright parts to adjust it.
+  now does that by itself (`tone` in `atoms/pictures.py`), with Sharpness, Clothing and texture, Brightness, Dark parts and Bright parts to adjust it.
 
 ## Screen and print
 Measured 2026-12-25. The question: will the finished crystal look like the picture on the page?

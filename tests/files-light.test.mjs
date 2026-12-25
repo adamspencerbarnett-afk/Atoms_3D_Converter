@@ -64,7 +64,7 @@ test('the test crystal: six patches, widest first, all inside the glass', () => 
 });
 test('fading the back of a full 3D shape thins only what the front hides', () => {
   const { dots, plan } = make(ball(), { size: 25 }), side = (pick, s) => pick.filter((i) => dots.xyz[i * 3 + 2] * s > 3).length;
-  dots.hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.layers * plan.gapZ * 1.1);
+  dots.hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.skin);
   const even = { ...tone, sculpt: 0 }, all = shown(dots, even), faded = shown(dots, { ...even, rear: 0.9 }), had = new Set(all);
   assert.ok(faded.every((i) => had.has(i)), 'only takes dots away');
   assert.equal(side(faded, 1), side(all, 1), 'the front keeps every dot');

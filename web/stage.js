@@ -11,6 +11,7 @@ import { GLSL, toneUniforms } from './engine/tone.js';
 
 const LASER = new THREE.Color(0x4dff2e);
 const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
+const SLICE = 0.9;                                            // mm: how thick the cut of the Slice view is
 const LABEL = 6;                                              // px kept free beside the block and its plinth
 const clamp = (v, most) => Math.max(-most, Math.min(most, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,6 +35,7 @@ export class Stage {
 
     this.tint = { value: new THREE.Color(0xffc88a) };          // the light base: its colour and strength, shared by all it falls on
     this.power = { value: 1 };
+    this.base = 1;
     this.block = new THREE.Group();
     this.shine = { tint: this.tint, power: this.power, tall: { value: 80 } };
     this.glass = new THREE.Mesh(undefined, glass(THREE.FrontSide, 1, this.shine));
@@ -43,7 +45,7 @@ export class Stage {
     this.scene.add(this.block);
 
     this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, dark: { value: 0 }, cloth: { value: 0 }, folds: { value: 0 }, fill: { value: 1 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
-      solid: { value: 0 }, near: { value: null }, veil: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) }, tall: { value: 80 }, tint: this.tint, power: this.power,
+      slice: { value: 0 }, cut: { value: 0 }, gaze: { value: new THREE.Vector3(0, 0, -1) }, solid: { value: 0 }, near: { value: null }, veil: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) }, tall: { value: 80 }, tint: this.tint, power: this.power,
       px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
@@ -62,7 +64,7 @@ export class Stage {
     this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
-        uniform highp sampler2D veil; uniform float power; varying float a, hot, soft, lit;
+        attribute float inner; uniform highp sampler2D veil; uniform float power, slice, cut; uniform vec3 gaze; varying float a, hot, soft, lit, under;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
@@ -71,6 +73,8 @@ export class Stage {
           vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
           float through = solid > 0.5 ? 0.0 : exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
           float seen = on ? mix(1.0, through, behind(mv, at)) : 0.0;
+          under = slice * inner;
+          if (slice > 0.5 && on) seen = abs(dot((modelMatrix * vec4(position, 1.0)).xyz, gaze) - cut) < ${(SLICE / 2).toFixed(2)} ? 1.0 : 0.01;      // the rest only hints at the figure
           float d = spot * px / -mv.z, size = max(d, 2.6);          // real size on screen; smaller ones melt together as they do for the eye
           soft = smoothstep(4.0, 2.6, size);
           hot = reveal < 1.0 ? smoothstep(1.6, 0.0, level - position.z) : 0.0;
@@ -80,12 +84,13 @@ export class Stage {
           if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float a, hot, soft, lit; uniform vec3 laser, tint; uniform float glow, power;
+        varying float a, hot, soft, lit, under; uniform vec3 laser, tint; uniform float glow, power, slice;
         void main() {
           vec2 c = gl_PointCoord - 0.5;
           float r = dot(c, c), s = mix(smoothstep(0.5, 0.25, sqrt(r)), 2.4 * exp(-18.0 * r) * step(r, 0.25), soft);
           vec3 white = mix(vec3(0.86, 0.95, 1.0), mix(tint, vec3(1.0), 0.3), clamp(power * 4.0, 0.0, 1.0));
-          gl_FragColor = vec4(mix(white * lit, laser * 2.2, hot) * glow, a * s);
+          vec3 plain = mix(vec3(4.5), vec3(0.35, 2.2, 6.0), under);      // in a slice: white on the surface, blue under it, whatever the light
+          gl_FragColor = vec4(mix(mix(white * lit, laser * 2.2, hot) * glow, plain, slice), a * s);
         }` }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 2;
@@ -137,6 +142,7 @@ export class Stage {
     this.composer.addPass(new OutputPass());
 
     this.size = [60, 80, 50];
+    this.way = new THREE.Vector3();
     this.goal = this.size.slice();
     this.setBlock(this.size, true);
     this.view(-0.5, 0.12, 1);
@@ -172,13 +178,13 @@ export class Stage {
     g.setAttribute('lum', new THREE.BufferAttribute(dots.lum, 1, true));
     g.setAttribute('rank', new THREE.BufferAttribute(dots.rank, 1));
     g.setAttribute('mark', new THREE.BufferAttribute(dots.mark ?? new Int8Array(dots.rank.length * 2), 2, true));
+    g.setAttribute('inner', new THREE.BufferAttribute(dots.inner ?? new Uint8Array(dots.rank.length), 1));
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
     this.points.geometry.dispose();
     this.points.geometry = this.cover.geometry = this.haze.geometry = g;
     this.stretch(1, 1, 1);
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 2; i < dots.xyz.length; i += 3) { const z = dots.xyz[i]; if (z < lo) lo = z; if (z > hi) hi = z; }
-    this.uniforms.span.value.set(lo - 0.5, hi + 0.5);
+    g.computeBoundingBox();
+    this.uniforms.span.value.set(g.boundingBox.min.z - 0.5, g.boundingBox.max.z + 0.5);
     if (play && !calm) { this.uniforms.reveal.value = 0; this.playing = true; } else if (!this.playing) this.uniforms.reveal.value = 1;
     this.scanning = false;
   }
@@ -187,19 +193,26 @@ export class Stage {
   stretch(x, y, z) { for (const p of [this.points, this.cover, this.haze]) p.scale.set(x, y, z); }
 
   /**
-   * `solid`: nothing of the far side shows through the near side. Off: as in glass, where a near side full of dots hides most of it.
+   * `way`: 'glass', where a near side full of dots hides most of the far side; 'solid': nothing of the far side shows; 'slice': only a thin
+   * cut, square to the eye, with the dots under the surface in another colour; `cutAt` moves it.
    * `wide`: a disc (mm) that closes the gaps between dots; `slack`: how deep (mm) the near side is with its layers of dots.
    */
-  setLook(solid, wide = 0.5, slack = 2.6) {
-    this.uniforms.solid.value = solid ? 1 : 0;
+  setLook(way, wide = 0.5, slack = 2.6) {
+    this.uniforms.solid.value = way === 'solid' ? 1 : 0;
+    this.uniforms.slice.value = way === 'slice' ? 1 : 0;
+    this.power.value = this.base * (way === 'slice' ? 0.12 : 1);      // a slice is read best in the dark
     this.uniforms.wide.value = wide;
     this.uniforms.slack.value = slack;
   }
 
+  /** Where the slice is: -1 the side of the figure nearest to the eye, 0 its middle, 1 its far side. */
+  cutAt(share) { this.share = share; }
+
   /** The base under the crystal. It changes what you see, never which dots there are. color: '#rrggbb', power: 0 (off) to 2. */
   setLight({ color, power }) {
     this.tint.value.set(color);
-    this.power.value = power;
+    this.base = power;
+    this.power.value = power * (this.uniforms.slice.value ? 0.12 : 1);
   }
 
   setTone(tone) {
@@ -299,6 +312,9 @@ export class Stage {
     this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
     this.controls.update();
     this.hold(dt);
+    this.camera.getWorldDirection(u.gaze.value);
+    const box = this.points.geometry.boundingBox, g = u.gaze.value;
+    if (box) u.cut.value = box.getCenter(this.mid ??= new THREE.Vector3()).dot(g) + ((this.share ?? 0) / 2) * box.getSize(this.big ??= new THREE.Vector3()).dot(this.way.set(Math.abs(g.x), Math.abs(g.y), Math.abs(g.z)));
     this.look();
     this.composer.render();
     this.place();

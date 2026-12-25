@@ -22,7 +22,7 @@ function lay(o, machine, tell) {
   // the page gets light values as whole numbers: round them here, so the file picks exactly the dots the page shows
   dots.normal = dots.normal.map((v) => Math.round(v * 127) / 127);
   dots.lum = dots.lum.map((v) => Math.round(v * 255) / 255);
-  if (mesh.kind === 'solid') bothSides(dots).hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.layers * plan.gapZ * 1.1);
+  if (mesh.kind === 'solid') bothSides(dots).hidden = hiddenDots(dots, 4 * plan.gapXY, 1 + plan.skin);
   return { plan, dots, mesh };
 }
 
@@ -73,7 +73,7 @@ const jobs = {
 };
 
 function send({ dots, plan, mesh }) {
-  return { plan, extent: mesh.extent, dots: { count: dots.count, xyz: dots.xyz.slice(), normal: Int8Array.from(dots.normal, (v) => Math.round(v * 127)), lum: Uint8Array.from(dots.lum, (v) => Math.round(v * 255)), rank: dots.rank.slice(), mark: dots.mark?.slice(), hidden: dots.hidden?.slice() } };
+  return { plan, extent: mesh.extent, dots: { count: dots.count, xyz: dots.xyz.slice(), normal: Int8Array.from(dots.normal, (v) => Math.round(v * 127)), lum: Uint8Array.from(dots.lum, (v) => Math.round(v * 255)), rank: dots.rank.slice(), mark: dots.mark?.slice(), inner: dots.inner.slice(), hidden: dots.hidden?.slice() } };
 }
 
 onmessage = async ({ data }) => {

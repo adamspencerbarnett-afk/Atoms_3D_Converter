@@ -56,15 +56,16 @@
     <div class="kind" id="see" role="radiogroup" aria-label="Look">
       <label title="See-through, as the dots will look in the crystal"><input type="radio" name="look" value="glass" checked><span>In glass</span></label>
       <label title="Hides the far side, to study the shape"><input type="radio" name="look" value="solid"><span>Solid</span></label>
+      <label title="A thin cut through the figure: which dots are on the surface, which under it"><input type="radio" name="look" value="slice"><span>Slice</span></label>
     </div>
     <div class="light" id="light" role="group" aria-label="Light under the crystal"></div>
   </div>
-  <p class="hint"><span class="mouse">Drag to turn, right-drag to move, wheel to zoom.</span><span class="touch">One finger turns, two fingers move and zoom.</span> The view never changes the file. <button id="b-home" hidden>Whole crystal</button></p>
+  <p class="hint"><span id="h-view"><span class="mouse">Drag to turn, right-drag to move, wheel to zoom.</span><span class="touch">One finger turns, two fingers move and zoom.</span> The view never changes the file.</span><span id="h-slice" hidden><span><b class="on">White</b>: outer layer. <b class="in">Blue</b>: layers under it.</span><span><label for="cutat">Move the cut</label><input id="cutat" type="range" min="-1" max="1" step="0.01" value="0"></span></span> <button id="b-home" hidden>Whole crystal</button></p>
 </section>
 
 <!-- Controls -->
 <aside id="panel" aria-label="Settings" hidden>
-  <p class="what">These settings change the engraving.</p>
+  <p class="what">Changes the engraving. <i class="mark"></i> default</p>
   <div class="kind" role="radiogroup" aria-label="Kind of shape">
     <label><input type="radio" name="kind" value="relief" checked><span>Photo relief</span></label>
     <label><input type="radio" name="kind" value="solid"><span>Full 3D</span></label>
@@ -82,12 +83,13 @@
   <div class="field row"><label for="block">Crystal, mm</label><select id="block"></select></div>
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
-  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="2" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Higher: light and dark parts stand further apart.</small></div>
+  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="2" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
   <div class="lamp">
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
     <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
   </div>
   <label class="check"><input type="checkbox" id="cut" checked> Remove background</label>
+  <button id="b-reset">Reset all to defaults</button>
 </aside>
 
 <div id="left">
@@ -98,12 +100,11 @@
     <div>
       <label class="check"><input type="checkbox" id="hold"> Keep the safe limits</label>
       <p id="n-hold" class="hint"></p>
-      <div class="field key"><label for="skin">Skin thickness</label><output id="o-skin"></output><input id="skin" type="range" min="0" max="4" step="0.1" aria-describedby="n-skin"><small id="n-skin">How deep the dots go. Thicker: whiter, softer from the side. Thinner: sharper.</small></div>
+      <div class="field key"><label for="layers">Skin thickness</label><output id="o-layers"></output><input id="layers" type="range" min="1" max="8" step="1" aria-describedby="n-layers"><small id="n-layers"></small></div>
       <div class="field key"><label for="texture">Clothing and texture</label><output id="o-texture"></output><input id="texture" type="range" min="0" max="2" step="0.01" aria-describedby="n-texture"><small id="n-texture">Brings out patterns, seams, hair and eyes from the picture.</small></div>
       <div class="field key"><label for="folds">Folds and edges</label><output id="o-folds"></output><input id="folds" type="range" min="0" max="2" step="0.01" aria-describedby="n-folds"><small id="n-folds">Brings out creases and edges from the shape.</small></div>
       <div class="field key"><label for="dark">Dark parts</label><output id="o-dark"></output><input id="dark" type="range" min="-1" max="1" step="0.01" aria-describedby="n-dark"><small id="n-dark">Right: more dots in dark hair and black cloth. Left: clearer glass there.</small></div>
       <label class="check" id="f-rear" hidden><input type="checkbox" id="rear"> Fade the back</label>
-      <button id="b-reset" class="quiet">Back to the start settings</button>
     </div>
   </details>
 </div>

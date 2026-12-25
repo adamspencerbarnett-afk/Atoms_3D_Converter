@@ -19,7 +19,7 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 
   An infrared (1064 nm) crystal laser is not covered by these sources. Start with the green limits and the test crystal.
 - **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
-  **Dot count** into its amber part. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
+  **Dot count** past its red line. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
   the file name. Use a spare piece and low power.
 - **Work area:** for example 70 x 70 x 150 for the xTool F2 Ultra UV.
 - **Crystal in the machine:** lying on its back, or standing upright.
@@ -86,7 +86,7 @@ count, compare it with the setup sheet.
 1. Clean the glass: a fingerprint on the surface can burn or spoil the beam.
 2. Wear laser glasses made for your laser's wavelength.
 3. Start small (about 30 mm), with low power, on a spare piece.
-4. Too faint: raise **Dot count** in the app, up to the amber part, or **Skin thickness**, before you raise the power.
+4. Too faint: raise **Dot count** in the app, up to the red line, or **Skin thickness** by a layer, before you raise the power.
 5. Cracks or milky spots: lower **Dot count**, widen the gaps in **Machine**, or lower the power. Change one thing at a time.
 
 ## 6. Write this down

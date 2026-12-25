@@ -15,7 +15,7 @@ export function testBlock(machine) {
     const mesh = { position: new Float32Array([x - h, -h, 0, x + h, -h, 0, x + h, h, 0, x - h, h, 0]), index: new Uint32Array([0, 1, 2, 0, 2, 3]),
       normal: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), lum: new Float32Array([1, 1, 1, 1]) };
     const along = Math.ceil((gap * ratio) / PLANE - 1e-6) * PLANE;     // whole layers, as in every other file
-    const d = layDots(mesh, { gapXY: gap, gapZ: along / 1.001, beam: 'z', layers: 4, layerGap: 1.001, inward: 'back', plane: PLANE, seed: k + 1 });
+    const d = layDots(mesh, { gapXY: gap, gapZ: along / 1.001, beam: 'z', shells: 4, layerGap: 1.001, inward: 'back', plane: PLANE, seed: k + 1 });
     const all = Array.from(d.xyz);
     for (let m = 0; m <= k; m++) for (let s = 0; s < 8; s++) all.push(x - h + m * 1.1 + 0.2, -h - 1.2 - s * 0.15, 0);   // 1 to 6 marks under it
     const xyz = Float32Array.from(all), pick = Uint32Array.from({ length: xyz.length / 3 }, (_, i) => i);

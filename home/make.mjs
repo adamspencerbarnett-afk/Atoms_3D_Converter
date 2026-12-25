@@ -21,7 +21,7 @@ for (const size of [30, 50, 80]) {
   const plan = planDots(mesh, { block: 'auto' }, MACHINE);
   if (plan.shift) for (let i = 2; i < mesh.position.length; i += 3) mesh.position[i] += plan.shift;
   const dots = layDots(mesh, { ...plan, seed: 7, onProgress() {} });
-  const slack = 1 + plan.layers * plan.gapZ * 1.1;
+  const slack = 1 + plan.skin;
   if (solid) bothSides(dots);
   const on = shown(dots, { texture: 0.5, folds: 0.5, ...set, level: plan.level, front: plan.front, limb: solid ? 0.45 : 0 });
   const xyz = new Float32Array(on.length * 3);

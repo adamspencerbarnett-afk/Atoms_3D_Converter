@@ -18,6 +18,8 @@ every dot before it lets you save.
 - Cuts out the subject, reads how deep it is, and picks spacing, layers and crystal size for you
 - Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, clothing and texture,
   folds and edges, dark parts
+- Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
+- A slice view that cuts through a full 3D figure, to see its hollow skin of dots
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
 - Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
 - Safe limits for older green lasers and newer UV ones. You can turn them off for a whiter, denser crystal; the app then warns you

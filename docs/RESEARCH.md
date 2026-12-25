@@ -87,8 +87,38 @@ Read 2026-12-24. White is many dots seen on top of each other. Nothing colours t
 **The other side.** Too dense, and the dots merge into [fog, streaks and cracks](https://photo2crystal.com/blog/point-spacing-layers-k9-crystal/). Bathsheba Grossman, an
 artist who works in laser crystal: ["You can't just pile up points till they look good"](https://bathsheba.com/crystal/process/), because too many too close propagate a big crack.
 
-**Skin thickness**, measured here on three subjects: a thick skin looks whiter from the front and softer from the side, because one spot of the picture is
-spread over the whole depth. A thin skin is sharper from every angle. Both keep the same gaps, so a printer can make both. A thicker one has more dots and takes longer.
+## Skin or solid: where the dots belong
+Read and measured 2026-12-24. The question: is an engraved figure one outer layer, several, or filled?
+
+**Answer: a thin, hollow skin of one to several layers. A filled body is the exception.**
+
+| What it says | Source |
+|---|---|
+| Full figures: "360-degree points" on the surface. 3 to 5 layers, 0.15 - 0.45 mm apart, "we use 5" and 0.2 mm: a skin about 0.8 mm deep. Faces: front points only | [3DCrystal manual](https://fabacademy.org/2024/labs/inphb/students/koffi-droh/images/week15/manuel.pdf) |
+| 2 to 8 layers. "More gives a brighter, more dimensional read; fewer are flatter and faster" | [LaserTools Crystal Studio](https://lasertools.ai/resources/guides/crystal-studio-walkthrough) |
+| Two ways: "points on the mesh surface (shell effect)" or "fill the entire volume". Its examples use the surface | [Glass3D](https://github.com/earlynerd/glass3D) |
+| Surface: clean, translucent, faster. Solid: denser, more opaque. "Most portraits favour the surface approach" | [Pixel & Beam](https://pixelandbeam.ca/blog/how-does-3d-crystal-laser-engraving-work/) |
+| Copies of the surface, each a little deeper. Portraits made all round lose contrast, because the back shows through | [US 6,630,644](https://patents.google.com/patent/US6630644B2/en) |
+
+**What this app did wrong.** It laid 5 layers for everything. Its layers are about 0.32 mm apart, the laboratory's safe distance and wider than the operators' 0.2, so
+the skin was 1.6 mm deep, twice theirs. On a man 50 mm tall that filled the arms (3.3 mm thick): only 31 % of the dots there lay on the surface.
+
+**Which number is clearest**, for that man. Likeness: how well the dots, blurred as an eye does from a normal distance, match the ideal picture (1 = the same).
+
+| Layers | Skin | Dots | Front | Turned 40° | Side | Back |
+|---|---|---|---|---|---|---|
+| 1 | the surface | 25,877 | 0.79 | 0.31 | 0.38 | 0.79 |
+| **2** | 0.6 mm | 44,983 | 0.80 | 0.41 | 0.53 | 0.81 |
+| 3 | 1.0 mm | 50,066 | 0.81 | 0.48 | 0.58 | 0.80 |
+| 5 | 1.6 mm | 56,008 | 0.78 | 0.49 | 0.57 | 0.76 |
+
+- One layer is sharp but grainy: the safe gap leaves too few dots. Five wash out eyes, collar and seams.
+- 2 and 3 are close by the numbers. By eye, 2 keeps the face crisper and the arms hollow, so **full 3D starts at 2**.
+- A photo relief is seen from the front, and up to 3 layers stay crisp from an angle: **it starts at 3**, the low end of the operators' range.
+- The number of layers never changes the gaps, so every setting from 1 to 8 is equally safe. More layers mean more dots and more time.
+- The gaps themselves were right: 0.099 mm across for a green laser (operators use 0.1), 0.077 mm for UV (users run 0.06 - 0.07).
+
+**Uncertain:** one figure, judged on a screen. The likeness counts dots as equally bright from every side. A real crystal decides.
 
 ## Files
 Which file each program takes. Read 2026-12-24. Mostly from makers' guides; the laser companies publish little about dots.

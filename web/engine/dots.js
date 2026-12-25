@@ -117,16 +117,16 @@ function drifts(V, cell) {
 /**
  * mesh: { position: Float32Array (mm, x right, y up, z towards the viewer), index: Uint32Array, normal: Float32Array,
  *         lum: Float32Array (0-1 per vertex), mark?: Float32Array (two per vertex, marks.js), thick?: Float32Array (mm of material behind each vertex) }
- * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), layers, layerGap (gap units, >= 1),
+ * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), shells, skin: mm, no dot lies deeper under the surface, layerGap (gap units, >= 1),
  *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use,
  *      plane: mm, dots lie only at whole steps of this along the beam, so the machine works in flat layers and rounds nothing, seed, onProgress }
- * -> { count, xyz, normal, lum, mark (Int8), rank, clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
+ * -> { count, xyz, normal, lum, mark (Int8), rank, inner (1: under the surface, 0: on it), clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
  */
 export function layDots(mesh, o) {
   const { position: V, index: T, normal: N, lum: L, mark: K, thick } = mesh;
   const beamY = o.beam === 'y';
   const sx = 1 / o.gapXY, sy = 1 / (beamY ? o.gapZ : o.gapXY), sz = 1 / (beamY ? o.gapXY : o.gapZ);
-  const plane = o.plane || 0, along = beamY ? 1 : 2, layers = Math.max(1, o.layers | 0), layerGap = Math.max(1, o.layerGap || 1.1);
+  const plane = o.plane || 0, along = beamY ? 1 : 2, layers = Math.max(1, o.shells | 0), most = o.skin || Infinity, layerGap = Math.max(1, o.layerGap || 1.1);
   const triangles = T.length / 3, inside = o.closed && layers > 1 ? insideOf(mesh, 0.6 * Math.min(o.gapXY, o.gapZ)) : null;
   const drift = layers > 1 ? drifts(V, 4 * o.gapXY) : null;
   const cdf = new Float64Array(triangles);                    // running area in gap units
@@ -138,12 +138,12 @@ export function layDots(mesh, o) {
     area += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
     cdf[t] = area;
   }
-  const empty = { count: 0, xyz: new Float32Array(0), normal: new Float32Array(0), lum: new Float32Array(0), rank: new Float32Array(0), clipped: 0 };
+  const empty = { count: 0, xyz: new Float32Array(0), normal: new Float32Array(0), lum: new Float32Array(0), rank: new Float32Array(0), inner: new Uint8Array(0), clipped: 0 };
   if (!(area > 0)) return empty;
 
   const total = area * layers;                                // the most a set at distance 1 can hold is ~0.75 a unit area
   const cap = Math.ceil(total * 1.0) + 64;
-  let P = new Float32Array(cap * 3), Nn = new Float32Array(cap * 3), Lm = new Float32Array(cap), Km = K && new Int8Array(cap * 2), n = 0;
+  let P = new Float32Array(cap * 3), Nn = new Float32Array(cap * 3), Lm = new Float32Array(cap), Km = K && new Int8Array(cap * 2), In = new Uint8Array(cap), n = 0;
   const rand = rng(o.seed || 1);
   const lo = o.bounds ? o.bounds.min.map((v) => v - 1e-4) : [-Infinity, -Infinity, -Infinity], hi = o.bounds ? o.bounds.max.map((v) => v + 1e-4) : [Infinity, Infinity, Infinity];
   const radii = [8, 5.657, 4, 2.828, 2, 1.414, 1];
@@ -180,10 +180,8 @@ export function layDots(mesh, o) {
           else {
             const mx = nx / sx, my = ny / sy, mz = nz / sz, d = (k * layerGap) / Math.sqrt(mx * mx + my * my + mz * mz);   // straight in, in gap units
             const ox = (mx * d) / sx, oy = (my * d) / sy, oz = (mz * d) / sz;
-            if (thick) {                                      // thin parts (ears, fingers) take fewer shells
-              const room = 0.5 * (thick[ia] * w + thick[ib] * u + thick[ic] * v);
-              if (ox * ox + oy * oy + oz * oz > room * room) continue;
-            }
+            const room = thick ? Math.min(most, 0.5 * (thick[ia] * w + thick[ib] * u + thick[ic] * v)) : most;      // thin parts (ears, fingers) take fewer shells
+            if (ox * ox + oy * oy + oz * oz > room * room) continue;
             x -= ox; y -= oy; z -= oz;
             if (inside && !inside(x, y, z)) continue;         // in a sharp fold "straight in" can lead out of the body
           }
@@ -202,6 +200,7 @@ export function layDots(mesh, o) {
         P[i3] = X; P[i3 + 1] = Y; P[i3 + 2] = Z;
         Nn[i3] = nx; Nn[i3 + 1] = ny; Nn[i3 + 2] = nz;
         Lm[n] = L[ia] * w + L[ib] * u + L[ic] * v;
+        In[n] = k > 0 ? 1 : 0;
         if (K) for (const c of [0, 1]) Km[n * 2 + c] = Math.round(127 * (K[ia * 2 + c] * w + K[ib * 2 + c] * u + K[ic * 2 + c] * v));
         grid.add(n, X, Y, Z);
         n++;
@@ -221,16 +220,17 @@ export function layDots(mesh, o) {
       order[i] = order[j]; order[j] = h;
     }
   }
-  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n), mark = K && new Int8Array(n * 2);
+  const xyz = new Float32Array(n * 3), normal = new Float32Array(n * 3), lum = new Float32Array(n), rank = new Float32Array(n), inner = new Uint8Array(n), mark = K && new Int8Array(n * 2);
   for (let i = 0; i < n; i++) {
     const a = order[i] * 3, b = i * 3;
     xyz[b] = P[a] / sx; xyz[b + 1] = P[a + 1] / sy; xyz[b + 2] = P[a + 2] / sz;
     normal[b] = Nn[a]; normal[b + 1] = Nn[a + 1]; normal[b + 2] = Nn[a + 2];
     lum[i] = Lm[order[i]];
+    inner[i] = In[order[i]];
     if (K) { mark[i * 2] = Km[order[i] * 2]; mark[i * 2 + 1] = Km[order[i] * 2 + 1]; }
     rank[i] = (i + 0.5) / n;
   }
-  return { count: n, xyz, normal, lum, mark, rank, clipped: tried ? outside / tried : 0 };
+  return { count: n, xyz, normal, lum, mark, rank, inner, clipped: tried ? outside / tried : 0 };
 }
 
 /**

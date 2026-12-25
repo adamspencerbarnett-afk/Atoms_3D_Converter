@@ -77,7 +77,7 @@ correct a side. The relief of the front appears first; full 3D follows from all 
 ## 4. The core idea: safe by construction
 1. The rule, as strict as the tested grid: two dots are at least the gap across apart **or** at least the gap along the
    beam apart. (An ellipsoid between the two, the first idea, let long cracks lie side by side at 0.064 mm.)
-2. `layDots` fills the surface (and 3-7 shells behind it) with a dense set that obeys the rule, coarse to fine, so
+2. `layDots` fills the surface (and the layers of the skin behind it) with a dense set that obeys the rule, coarse to fine, so
    the first N dots are evenly spread for every N. A dot's place in that order is its **rank**.
 3. Light decides how many dots show: a dot shows when its rank is below the brightness wanted at that spot. **Light only
    takes dots away from a safe set, so no light setting can make it unsafe.** It is also just a comparison per dot, so
@@ -95,12 +95,14 @@ correct a side. The relief of the front appears first; full 3D follows from all 
   (0.27 -> 0.30 mm).
 - Small model: gaps stay at that value, so there are simply fewer dots. Below about 25 mm the app says that fine
   features (eyes, letters) will be lost.
-- Large model: the dot count grows with the area. When it passes the budget (`budgetFor`, more with a higher Dot count), layers go down to 3 first (to 1 with the safe limits off), then the
+- Large model: the dot count grows with the area. When it passes the budget (`budgetFor`, more with a higher Dot count), the
   gaps widen. Gaps are never made smaller to gain brightness; a larger share of the dots is lit instead.
+- The skin is hollow: `LAYERS`, 3 layers for a relief, 2 for full 3D (why: [RESEARCH.md](RESEARCH.md#skin-or-solid-where-the-dots-belong)). A layer is about
+  0.32 mm deep with a green laser. In a standing crystal the beam runs along the front, so more and closer shells fill the same depth.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
-- The crystal stands on a light base, as it will on a shelf. Its colour and strength, and "In glass" or "Solid" for full 3D, are view only.
-  "In glass" shows exactly the dots of the file. How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
+- The crystal stands on a light base, as it will on a shelf. Its colour and strength, and "In glass", "Solid" or "Slice" for full 3D, are view only.
+  "Slice" is a thin cut that can be moved: white dots are the outer layer, blue ones lie under it. "In glass" shows exactly the dots of the file. How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
 - Deeper shells do not lie at fixed steps: their depth drifts by up to one step from place to place (`drifts`). At fixed steps they showed
   as rows from the side. The front shell stays exactly on the surface, and the gap rule is unchanged. A test measures the rows.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
@@ -117,14 +119,16 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 | **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
 | **Contrast** | light and dark parts further apart | the slope of the tone curve |
 | **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
-| **Skin thickness** | whiter from the front, or sharper from the side | how many shells lie behind the surface. The gaps stay, so it is safe either way |
+| **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 8, from the surface in. The gaps stay, so every number is safe |
 | **Clothing and texture** | patterns, seams, hair, eyes | is this spot lighter or darker than what is around it **in the picture** |
 | **Folds and edges** | creases, collars, fingers | is this spot higher or lower than what is around it **in the shape** |
 | **Dark parts** | black hair and cloth fill up, or stay clear | moves only the dark end of the curve |
 
 - The old Detail list (Light, Standard, Fine) only raised a ceiling that a 50 mm figure never reached. Dot count took over its job.
 - Texture and folds are measured once for each shape (`marks.js`) and travel with every dot, so the graphics card can show them live.
-- The white "ghost" look is Dot count in the amber part. It is a look past the safe limits, so the page, the setup sheet and the file name say so.
+- A green mark under each slider is its default. A changed setting gets an arrow back to it, and "Reset all to defaults" brings back everything, the safe limits too.
+- Red is only on Dot count, because it is the only slider that can go past the safe limits. Under Machine, a gap below them turns red.
+- The white "ghost" look is Dot count past the red line. It is a look past the safe limits, so the page, the setup sheet and the file name say so.
 - Dot count stops filling the shadows early: a figure with every dot lit is a flat white shape with no face.
 
 ## 6. Look

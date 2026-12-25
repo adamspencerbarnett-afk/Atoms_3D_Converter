@@ -29,7 +29,7 @@ test('long cracks side by side: a pair the old ellipsoid rule let through is ref
 });
 test('the first dots of a set are spread evenly, not in clumps', () => {
   const flat = { position: new Float32Array([-10, -10, 0, 10, -10, 0, 10, 10, 0, -10, 10, 0]), index: new Uint32Array([0, 1, 2, 0, 2, 3]), normal: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), lum: new Float32Array(4).fill(1) };
-  const d = layDots(flat, { gapXY: 0.1, gapZ: 0.3, layers: 1, inward: 'back', seed: 1 });
+  const d = layDots(flat, { gapXY: 0.1, gapZ: 0.3, shells: 1, inward: 'back', seed: 1 });
   for (const share of [0.1, 0.5]) {
     const n = Math.floor(d.count * share), cells = new Float64Array(100);
     for (let i = 0; i < n; i++) cells[Math.min(9, Math.floor((d.xyz[i * 3] + 10) / 2)) * 10 + Math.min(9, Math.floor((d.xyz[i * 3 + 1] + 10) / 2))]++;
@@ -48,7 +48,7 @@ test('thin parts keep their dots inside; a mesh with broken normals neither hang
   assert.equal(out, 0);
   const leaf = { position: new Float32Array([-3, -3, 0, 3, -3, 0, 0, 3, 0]), index: new Uint32Array([0, 1, 2, 0, 2, 1]), lum: new Float32Array(3).fill(1) };
   leaf.normal = normals(leaf.position, leaf.index);
-  assert.equal(layDots(leaf, { gapXY: 0.1, gapZ: 0.3, layers: 3, inward: 'normal' }).count, 0);
+  assert.equal(layDots(leaf, { gapXY: 0.1, gapZ: 0.3, shells: 3, inward: 'normal' }).count, 0);
   assert.equal(checkDots(Float32Array.from([0, 0, NaN]), limits(MACHINE)).broken, 1);
 });
 

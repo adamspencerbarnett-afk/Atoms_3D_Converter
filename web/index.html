@@ -98,11 +98,12 @@
 <figure id="photo" hidden><img alt="Your picture"></figure>
 
 <!-- Director: a local model or the built-in rules choose settings -->
-<section id="director" aria-label="Director" hidden>
-  <div class="who"><label for="provider">Director</label><select id="provider"></select></div>
-  <p id="where">Your picture stays on this computer.</p>
+<section id="director" aria-label="Change it by typing" hidden>
+  <div class="who"><label for="say">Change it by typing</label></div>
+  <p id="where">The same settings as on the right, in words: brighter, softer, deeper, wider, 80 mm.</p>
+  <div class="who" id="f-provider" hidden><label for="provider">Answered by</label><select id="provider"></select></div>
   <div id="talk" role="log" aria-live="polite"></div>
-  <form id="ask"><input id="say" autocomplete="off" maxlength="600" placeholder="Make the face brighter" aria-label="Tell the director what to change"><button aria-label="Send">Send</button></form>
+  <form id="ask"><input id="say" autocomplete="off" maxlength="600" placeholder="Make it brighter"><button>Change</button></form>
 </section>
 
 <!-- Safety readout and save button -->

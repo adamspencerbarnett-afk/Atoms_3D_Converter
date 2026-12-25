@@ -526,6 +526,7 @@ function providers() {
   const list = $('provider');
   list.replaceChildren(new Option('Built-in rules', 'builtin'));
   for (const l of state.status.local) for (const m of l.models) list.add(new Option(`${m} (${l.name})`, `local|${l.url}|${m}`));
+  $('f-provider').hidden = list.length < 2;                   // a choice only when a local model is running
   let want = state.provider === 'local' && state.local ? `local|${state.local.url}|${state.local.model}` : 'builtin';
   if (![...list.options].some((o) => o.value === want)) want = 'builtin';
   list.value = want;

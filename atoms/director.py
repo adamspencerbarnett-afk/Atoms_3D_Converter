@@ -130,15 +130,16 @@ def ask_builtin(moment: str, context: dict) -> dict:
             out["block"] = "x".join(m.groups())
         elif m := re.search(r"(\d{2,3})\s*(mm|millim)", said):
             out["size"] = float(m[1])
-        for words, key, step in ((("brighter", "lighter"), "brightness", 0.15), (("darker", "dimmer"), "brightness", -0.15),
+        for words, key, step in ((("brighter", "lighter", "brighten"), "brightness", 0.15), (("darker", "dimmer", "darken"), "brightness", -0.15),
                                  (("more contrast", "sharper", "crisper"), "contrast", 0.3), (("less contrast", "softer"), "contrast", -0.3),
                                  (("deeper", "more depth", "more 3d"), "depth", 0.08), (("flatter", "less depth"), "depth", -0.08),
                                  (("wider",), "width", 0.1), (("narrower", "slimmer"), "width", -0.1),
                                  (("bigger", "larger"), "size", 10), (("smaller",), "size", -10)):
             if not unsure and any(re.search(rf"\b{w}\b", said) for w in words):
                 out[key] = near(key, step)
-        return {"reply": "Done." if out else "I follow simple words here: brighter, darker, softer, deeper, bigger, or a size like 80 mm. "
-                "Choose a local model for anything more.", "settings": out}
+        names = " and ".join({"block": "crystal"}.get(k, k) for k in out)
+        return {"reply": f"Changed {names} for the whole picture." if out else "I only know these words: brighter, darker, sharper, softer, "
+                "deeper, flatter, wider, narrower, bigger, smaller, or a size like 80 mm.", "settings": out}
     return {"reply": "", "settings": {}}
 
 

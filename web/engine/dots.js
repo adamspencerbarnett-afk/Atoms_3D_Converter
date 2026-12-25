@@ -95,6 +95,26 @@ export function insideOf({ position: V, index: T }, cell) {
 }
 
 /**
+ * How much deeper than its place a deeper shell lies, 0 to 1 shell, for each vertex: a slow random drift, the same for all shells. Shells at one
+ * fixed depth pack just as well, but looked at from the side they show as rows. `cell` (mm): how fast it changes.
+ */
+function drifts(V, cell) {
+  const spot = (i, j, k) => {
+    let h = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+  };
+  const out = new Float32Array(V.length / 3), ease = (t) => t * t * (3 - 2 * t), mix = (a, b, t) => a + (b - a) * t;
+  for (let n = 0; n < out.length; n++) {
+    const x = V[n * 3] / cell, y = V[n * 3 + 1] / cell, z = V[n * 3 + 2] / cell, i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), a = ease(x - i), b = ease(y - j), c = ease(z - k);
+    const flat = (q) => mix(mix(spot(i, j, q), spot(i + 1, j, q), a), mix(spot(i, j + 1, q), spot(i + 1, j + 1, q), a), b);
+    const v = mix(flat(k), flat(k + 1), c) * 6;               // up and down between 0 and 1, so that every depth is equally common
+    out[n] = Math.abs((v % 2) - 1);
+  }
+  return out;
+}
+
+/**
  * mesh: { position: Float32Array (mm, x right, y up, z towards the viewer), index: Uint32Array, normal: Float32Array,
  *         lum: Float32Array (0-1 per vertex), thick?: Float32Array (mm of material behind each vertex) }
  * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), layers, layerGap (gap units, >= 1),
@@ -107,6 +127,7 @@ export function layDots(mesh, o) {
   const sx = 1 / o.gapXY, sy = 1 / (beamY ? o.gapZ : o.gapXY), sz = 1 / (beamY ? o.gapXY : o.gapZ);
   const layers = Math.max(1, o.layers | 0), layerGap = Math.max(1, o.layerGap || 1.1);
   const triangles = T.length / 3, inside = o.closed && layers > 1 ? insideOf(mesh, 0.6 * Math.min(o.gapXY, o.gapZ)) : null;
+  const drift = layers > 1 ? drifts(V, 4 * o.gapXY) : null;
   const cdf = new Float64Array(triangles);                    // running area in gap units
   let area = 0;
   for (let t = 0; t < triangles; t++) {
@@ -151,8 +172,9 @@ export function layDots(mesh, o) {
         if (!(nl > 1e-6)) continue;                           // a broken spot in the mesh: no direction, no dot
         nx /= nl; ny /= nl; nz /= nl;
         let x = V[a] * w + V[b] * u + V[c] * v, y = V[a + 1] * w + V[b + 1] * u + V[c + 1] * v, z = V[a + 2] * w + V[b + 2] * u + V[c + 2] * v;
-        const k = layers > 1 ? Math.floor(rand() * layers) : 0;
+        let k = layers > 1 ? Math.floor(rand() * layers) : 0;
         if (k) {                                              // deeper shells: each a safe gap behind the one before
+          k += drift[ia] * w + drift[ib] * u + drift[ic] * v;
           if (o.inward === 'back') z -= (k * layerGap) / sz;
           else {
             const mx = nx / sx, my = ny / sy, mz = nz / sz, d = (k * layerGap) / Math.sqrt(mx * mx + my * my + mz * mz);   // straight in, in gap units

@@ -39,7 +39,7 @@ export const largest = (m) => (m.beam === 'y' ? [m.area[0], m.area[2], m.area[1]
 export const blocksFor = (m) => BLOCKS.filter((b) => b.every((v, i) => v <= largest(m)[i]));
 
 /** Depth of the shells behind the front one, mm. */
-const shells = (layers, gapZ, m) => (m.beam === 'z' ? (layers - 1) * LAYER * gapZ : 0);
+const shells = (layers, gapZ, m) => (m.beam === 'z' ? (layers > 1 ? layers : 0) * LAYER * gapZ : 0);
 
 export function fits(extent, block, m) {
   const w = wallOf(block, m);

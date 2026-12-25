@@ -101,6 +101,8 @@ correct a side. The relief of the front appears first; full 3D follows from all 
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
 - The crystal stands on a light base, as it will on a shelf. Its colour and strength, and "In glass" or "Solid" for full 3D, are view only.
   "In glass" shows exactly the dots of the file. How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
+- Deeper shells do not lie at fixed steps: their depth drifts by up to one step from place to place (`drifts`). At fixed steps they showed
+  as rows from the side. The front shell stays exactly on the surface, and the gap rule is unchanged. A test measures the rows.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
 - Block: the smallest usual block that keeps the wall margin (the laser's own, or 5 % of the side, whichever is more), or the
   user's own block, which then limits the size.
@@ -111,6 +113,8 @@ A small folder, `director/`: `GUIDE.md` (what makes a good crystal) and one prov
 |---|---|---|
 | Built-in | rules from the picture's light | free, offline, instant |
 | Local model | any OpenAI-style server with vision on this computer (Ollama, LM Studio, llama.cpp) | free, offline |
+
+The page calls it "Change it by typing", and offers a choice only when a local model is running.
 
 It is asked at three moments: **start** (picture -> kind of shape and settings), **review** (picture + screenshot of the
 crystal -> corrections, once), **chat** (the user's words -> settings and a short answer). Pictures never leave the computer.

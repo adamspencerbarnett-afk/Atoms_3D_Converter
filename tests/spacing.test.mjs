@@ -35,3 +35,20 @@ test('width and depth change only their own direction, and the dots keep the saf
     assert.equal(checkDots(dots.xyz, { ...limits(MACHINE), block: plan.block }).tooClose, 0);
   }
 });
+test('seen from the side, the dots do not stand in rows', () => {
+  // the positions along the beam in thin slices of height: a step that repeats shows as a peak (random places give about 1)
+  const rows = ({ xyz }) => {
+    const slices = new Map();
+    for (let i = 0; i < xyz.length; i += 3) { const k = Math.floor(xyz[i + 1] / 0.2); if (!slices.has(k)) slices.set(k, []); slices.get(k).push(xyz[i + 2]); }
+    const full = [...slices.values()].filter((s) => s.length > 60);
+    assert.ok(full.length > 20);
+    let most = 0;
+    for (let f = 1.5; f < 8; f += 0.1) {
+      let sum = 0;
+      for (const s of full) { let c = 0, d = 0; for (const z of s) { c += Math.cos(2 * Math.PI * f * z); d += Math.sin(2 * Math.PI * f * z); } sum += (c * c + d * d) / s.length; }
+      most = Math.max(most, sum / full.length);
+    }
+    return most;
+  };
+  for (const [name, shape] of [['solid', ball()], ['relief', bump()]]) { const n = rows(make(shape, { size: 30, detail: 'standard' }).dots); assert.ok(n < 4, `${name}: row strength ${n.toFixed(1)}`); }
+});

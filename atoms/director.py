@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 GUIDE = Path(__file__).resolve().parent.parent / "director" / "GUIDE.md"
-NUMBERS = {"size": (15, 145), "depth": (0.08, 0.8), "brightness": (-1, 1), "contrast": (-2, 2), "sculpt": (0, 2),
+NUMBERS = {"size": (15, 145), "depth": (0.08, 2), "width": (0.5, 2), "brightness": (-1, 1), "contrast": (-2, 2), "sculpt": (0, 2),
            "light_x": (-1, 1), "light_y": (-1, 1)}
 CHOICES = {"detail": ("light", "standard", "fine"), "kind": ("relief", "solid")}
 SCHEMA = {
@@ -133,6 +133,7 @@ def ask_builtin(moment: str, context: dict) -> dict:
         for words, key, step in ((("brighter", "lighter"), "brightness", 0.15), (("darker", "dimmer"), "brightness", -0.15),
                                  (("more contrast", "sharper", "crisper"), "contrast", 0.3), (("less contrast", "softer"), "contrast", -0.3),
                                  (("deeper", "more depth", "more 3d"), "depth", 0.08), (("flatter", "less depth"), "depth", -0.08),
+                                 (("wider",), "width", 0.1), (("narrower", "slimmer"), "width", -0.1),
                                  (("bigger", "larger"), "size", 10), (("smaller",), "size", -10)):
             if not unsure and any(re.search(rf"\b{w}\b", said) for w in words):
                 out[key] = near(key, step)

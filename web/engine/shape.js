@@ -24,7 +24,10 @@ export async function loadShape(url) {
   return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b;
 }
 
-/** The shape at a real size. o: { size: longest side across (mm), depth (mm, relief only), gap: dot gap across (mm) } */
+/**
+ * The shape at a real size. o: { size: longest side across (mm), depth (mm, relief only), gap: dot gap across (mm),
+ * width: left to right, 1 = as pictured; deep: front to back of a solid, 1 = as built }
+ */
 export function placeShape(shape, o) {
   return shape.kind === 'solid' ? placeSolid(shape, o) : placeRelief(shape, o);
 }
@@ -33,13 +36,13 @@ export function placeShape(shape, o) {
 export function shapeSize(shape, o) {
   if (shape.kind === 'solid') {
     const k = o.size / Math.max(shape.extent[0], shape.extent[1]);
-    return shape.extent.map((v) => v * k);
+    return [shape.extent[0] * k * (o.width ?? 1), shape.extent[1] * k, shape.extent[2] * k * (o.deep ?? 1)];
   }
   const [x0, y0, x1, y1] = shape.box, k = o.size / Math.max(x1 - x0, y1 - y0);
-  return [(x1 - x0) * k, (y1 - y0) * k, o.depth];
+  return [(x1 - x0) * k * (o.width ?? 1), (y1 - y0) * k, o.depth];
 }
 
-function placeRelief(shape, { size, depth, gap = 0.1 }) {
+function placeRelief(shape, { size, depth, width = 1, gap = 0.1 }) {
   const G = shape.grid, [x0, y0, x1, y1] = shape.box;
   const px = size / (Math.max(x1 - x0, y1 - y0) * G);         // mm per grid step
   const step = Math.max(1, Math.min(8, Math.floor((0.7 * gap) / px)));   // no finer than the dots can show
@@ -57,7 +60,7 @@ function placeRelief(shape, { size, depth, gap = 0.1 }) {
       if (shape.mask[g]) { h += shape.height[g]; l += shape.light[g]; c++; }
     }
     id[j * W + i] = n;
-    P[n * 3] = (gi - cx) * px; P[n * 3 + 1] = (cy - gj) * px; P[n * 3 + 2] = (h / c / 65535 - 0.5) * depth;
+    P[n * 3] = (gi - cx) * px * width; P[n * 3 + 1] = (cy - gj) * px; P[n * 3 + 2] = (h / c / 65535 - 0.5) * depth;
     L[n++] = l / c / 255;
   }
   // Where one part stands in front of another the grid would stretch a wall between them: leave those triangles out.
@@ -74,14 +77,14 @@ function placeRelief(shape, { size, depth, gap = 0.1 }) {
     face(a, c, b); face(b, c, d);
   }
   const position = P.slice(0, n * 3), index = T.slice(0, t);
-  return { position, index, normal: normals(position, index), lum: L.slice(0, n), extent: shapeSize(shape, { size, depth }) };
+  return { position, index, normal: normals(position, index), lum: L.slice(0, n), extent: shapeSize(shape, { size, depth, width }) };
 }
 
-function placeSolid(shape, { size }) {
-  const k = size / Math.max(shape.extent[0], shape.extent[1]);
-  const position = Float32Array.from(shape.position, (v) => v * k), lum = Float32Array.from(shape.light, (v) => v / 255);
-  const thick = shape.thick && Float32Array.from(shape.thick, (v) => (v / 65535) * k);   // stored as a share of the longest side
-  return { position, index: shape.index, normal: normals(position, shape.index), lum, thick, extent: shape.extent.map((v) => v * k) };
+function placeSolid(shape, { size, width = 1, deep = 1 }) {
+  const k = size / Math.max(shape.extent[0], shape.extent[1]), by = [k * width, k, k * deep], thin = k * Math.min(1, width, deep);
+  const position = Float32Array.from(shape.position, (v, i) => v * by[i % 3]), lum = Float32Array.from(shape.light, (v) => v / 255);
+  const thick = shape.thick && Float32Array.from(shape.thick, (v) => (v / 65535) * thin);   // stored as a share of the longest side
+  return { position, index: shape.index, normal: normals(position, shape.index), lum, thick, extent: shapeSize(shape, { size, width, deep }) };
 }
 
 export function normals(P, T) {

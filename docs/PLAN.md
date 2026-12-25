@@ -9,7 +9,7 @@ One screen. The crystal fills it; controls sit around it.
 
 1. **Drop a picture.** The app cuts out the subject and builds the shape (relief: seconds; full 3D: minutes).
 2. **Look.** The dots glow inside a glass block that can be turned.
-3. **Adjust**, if wanted: Size, Depth, Crystal, Light direction, Brightness, Contrast, Lamp strength, Detail. Or tell the director:
+3. **Adjust**, if wanted: Size, Width, Depth, Crystal, Light direction, Brightness, Contrast, Lamp strength, Detail. Or tell the director:
    "make the face brighter", "fit a 50 x 80 block".
 4. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet.
 

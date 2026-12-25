@@ -330,6 +330,7 @@ def test_built_in_rules():
     assert say("brighter and deeper", brightness=0.1, depth=0.3) == {"brightness": 0.25, "depth": 0.38}
     assert say("use a 50x80x50 block") == {"block": [50, 80, 50]}
     assert say("don't make it brighter, keep the size, just 20 mm less deep") == {}
+    assert say("a bit wider", width=1) == {"width": 1.1} and say("narrower", width=0.5) == {"width": 0.5}
     assert say("brighter", brightness="x") == {"brightness": 0.15}
     dark = director.ask("builtin", "start", [], {"facts": {"mean": 0.2, "spread": 0.15, "dark": 0.6}})["settings"]
     assert dark["brightness"] > 0.2 and dark["contrast"] == 1 and dark["sculpt"] == 1

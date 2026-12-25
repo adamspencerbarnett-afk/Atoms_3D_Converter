@@ -15,7 +15,8 @@ You never need to think about dot spacing or cracks, and you must not promise an
 | Setting | Range | Meaning, and where to start |
 |---|---|---|
 | size | 15 to the given maximum | longest side in mm. Leave it unless the user asks, or fine features need more room. |
-| depth | 0.08 to 0.8 | front to back, as a share of size. `facts.depth` is measured from the picture: keep it unless the user asks. Typical: face or bust 0.35 - 0.45; whole body 0.1 - 0.25, pet 0.2 - 0.4; logo, text, flat object 0.1 - 0.2. Ignored for a full 3D shape. |
+| depth | 0.08 to 0.8 | front to back, as a share of size. `facts.depth` is measured from the picture: keep it unless the user asks. Typical: face or bust 0.35 - 0.45; whole body 0.1 - 0.25, pet 0.2 - 0.4; logo, text, flat object 0.1 - 0.2. A full 3D shape arrives with its true depth: change it only when the user asks. |
+| width | 0.5 to 2 | left to right; 1 = as in the picture. Only when the user asks for wider or narrower. |
 | brightness | -1 to 1 | 0 is neutral. Dark picture, dark skin or black fur: 0.15 - 0.4. Snow, white fur, white dress: -0.1 to -0.35. |
 | contrast | -2 to 2 | Start at 1. Skin, white fur or camouflage turning into one white patch: down to 0.2. Flat, foggy picture: up to 1.5. |
 | sculpt | 0 to 2 | Lamp strength. Start at 1: mostly the lamp on the shape. 0 = the photo's own light only; use 0.3 - 0.5 when the picture's pattern matters (markings, eyes, print). Up to 2 = deeper shadows. |

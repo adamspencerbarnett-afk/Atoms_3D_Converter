@@ -25,7 +25,7 @@ function holdOn() {
 if (!SITE) holdOn();
 
 const $ = (id) => document.getElementById(id);
-const START = { size: 50, depth: 0.38, brightness: 0, contrast: 1, sculpt: 1, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
+const START = { size: 50, depth: 0.38, width: 1, deep: 1, brightness: 0, contrast: 1, sculpt: 1, light: [-0.4, 0.5], detail: 'standard', block: 'auto' };
 const state = {
   id: null, kind: 'relief', cut: true, shape: null, max: 100, plan: null, count: 0, check: null,
   set: { ...START }, machine: { ...MACHINE, ...stored('machine', {}) }, provider: stored('provider', null), local: stored('local', null),
@@ -72,6 +72,8 @@ function engine(job, data = {}, tell, move = []) {
 }
 
 const depthMm = () => state.set.size * state.set.depth;
+const SHAPED = ['size', 'depth', 'width', 'deep', 'detail', 'block'], shaped = () => JSON.stringify(SHAPED.map((k) => state.set[k]));   // what asks for new dots
+const form = () => ({ size: state.set.size, depth: depthMm(), width: state.set.width, deep: state.set.deep });
 const tone = () => ({ brightness: state.set.brightness, contrast: state.set.contrast, sculpt: state.set.sculpt, light: state.set.light, level: state.plan?.level ?? 1, front: state.plan?.front, limb: state.kind === 'solid' ? 0.45 : 0, rear: state.kind === 'solid' && $('rear').checked ? 0.9 : 0 });
 let laidFor = null, layNo = 0, layDone = false;        // the wish the dots on the stage answer; is it the final set?
 
@@ -91,7 +93,7 @@ async function lay({ play = false, draft = true } = {}) {
   layDone = false;
   safe('wait', 'Laying dots…');
   $('b-save').disabled = true;
-  const wish = { size: s.size, depth: depthMm(), detail: s.detail, block: s.block };
+  const wish = { ...form(), detail: s.detail, block: s.block, key: shaped() };
   try {
     const r = await engine('lay', { settings: wish, machine: state.machine, draft: draft && !play }, (d) => {
       if (no !== layNo) return;
@@ -103,7 +105,7 @@ async function lay({ play = false, draft = true } = {}) {
         look();
         stage.points.visible = true;
         laidFor = wish;
-        stage.stretch(1, 1);
+        stage.stretch(1, 1, 1);
         restretch();
       } else if (d.share) safe('wait', `Laying dots… ${Math.round(d.share * 100)} %`);
     });
@@ -126,7 +128,9 @@ async function lay({ play = false, draft = true } = {}) {
 }
 /** If a slider moved on while dots were being laid, show the old ones stretched to the new size. */
 function restretch() {
-  if (laidFor) stage.stretch(state.set.size / laidFor.size, state.shape.kind === 'solid' ? state.set.size / laidFor.size : depthMm() / laidFor.depth);
+  if (!laidFor) return;
+  const now = shapeSize(state.shape, form()), then = shapeSize(state.shape, laidFor);
+  stage.stretch(now[0] / then[0], now[1] / then[1], now[2] / then[2]);
 }
 async function count() {
   const r = await engine('count', { tone: tone() });
@@ -150,7 +154,7 @@ function labels(b) { $('l-width').textContent = `${mm(b[0])} mm`; $('l-height').
 
 // ------------------------------------------------------------------------------------------------ the controls
 function limits() {
-  state.max = maxSize(state.shape, state.set.depth, state.set.block, state.machine);
+  state.max = maxSize(state.shape, state.set, state.set.block, state.machine);
   $('size').max = state.max;
   $('size').min = Math.min(15, state.max);
   state.set.size = Math.min(state.max, Math.max(15, Math.round(state.set.size)));
@@ -159,14 +163,17 @@ function paint() {
   const s = state.set, pct = (v) => (Math.round(v * 100) > 0 ? '+' : '') + Math.round(v * 100);
   $('size').value = s.size; $('o-size').textContent = mm(s.size);
   $('depth').value = s.depth; $('o-depth').textContent = `${mm(depthMm())} mm`;
+  const real = state.shape && shapeSize(state.shape, form());
+  for (const [k, i] of [['width', 0], ['deep', 2]]) { $(k).value = Math.log2(s[k]); $('o-' + k).textContent = real ? `${mm(real[i])} mm` : ''; }
   $('brightness').value = s.brightness; $('o-brightness').textContent = pct(s.brightness);
   $('contrast').value = s.contrast; $('o-contrast').textContent = pct(s.contrast);
   $('sculpt').value = s.sculpt; $('o-sculpt').textContent = Math.round(s.sculpt * 100);
   $('detail').value = s.detail;
   const key = Array.isArray(s.block) ? s.block.join('x') : 'auto', list = $('block');
-  if (![...list.options].some((o) => o.value === key)) list.add(new Option(blockName(s.block), key));
+  if (![...list.options].some((o) => o.value === key)) list.add(new Option(s.block.map(mm).join(' × '), key));
   list.value = key;
   $('f-depth').hidden = state.kind === 'solid';
+  $('f-deep').hidden = state.kind !== 'solid';
   paintViews();
   const own = Boolean(state.id);                              // an example is a finished shape: nothing to build from
   $('director').hidden = !own;
@@ -182,34 +189,38 @@ function paint() {
 }
 /** Every change goes through here, whoever makes it. `live`: a slider is still moving. */
 function change(patch, { live = false, play = false } = {}) {
-  const before = JSON.stringify([state.set.size, state.set.depth, state.set.detail, state.set.block]);
+  const before = shaped();
   Object.assign(state.set, patch);
   if (state.shape) limits();
   paint();
   relight();
   if (!state.shape) return Promise.resolve();
-  const moved = before !== JSON.stringify([state.set.size, state.set.depth, state.set.detail, state.set.block]);
+  const moved = before !== shaped();
   if (live) {
     if (moved) {
       restretch();
-      const b = blockFor(shapeSize(state.shape, { size: state.set.size, depth: depthMm() }), state.set.block, state.machine);
+      const b = blockFor(shapeSize(state.shape, form()), state.set.block, state.machine);
       if (b) { stage.setBlock(b); labels(b); }
       safe('wait', 'Release to lay the dots for this size.');
       $('b-save').disabled = true;
     }
     return Promise.resolve();
   }
-  const s = state.set, same = laidFor && laidFor.size === s.size && laidFor.depth === depthMm() && laidFor.detail === s.detail && JSON.stringify(laidFor.block) === JSON.stringify(s.block);
+  const same = laidFor?.key === shaped();
   return same && !play && layDone ? Promise.resolve() : lay({ play });
 }
 for (const id of ['size', 'depth', 'brightness', 'contrast', 'sculpt']) {
   $(id).addEventListener('input', (e) => change({ [id]: +e.target.value }, { live: true }));
   if (id === 'size' || id === 'depth') $(id).addEventListener('change', () => lay());
 }
+for (const id of ['width', 'deep']) {                         // half to double, true in the middle, which is easy to find again
+  $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 ? 1 : 2 ** e.target.value }, { live: true }));
+  $(id).addEventListener('change', () => lay());
+}
 $('detail').addEventListener('change', (e) => change({ detail: e.target.value }));
 $('block').addEventListener('change', (e) => change({ block: e.target.value === 'auto' ? 'auto' : e.target.value.split('x').map(Number) }));
 function fillBlocks() {
-  $('block').replaceChildren(new Option('Automatic', 'auto'), ...blocksFor(state.machine).map((b) => new Option(blockName(b), b.join('x'))));
+  $('block').replaceChildren(new Option('Automatic', 'auto'), ...blocksFor(state.machine).map((b) => new Option(b.map(mm).join(' × '), b.join('x'))));
 }
 const pad = $('pad');
 const aim = (e) => {
@@ -295,7 +306,7 @@ async function build(first = false) {
     state.views = state.shape.views || [];
     laidFor = null;
     let wish = {};
-    if (first) wish = translate((await direct('start', { quiet: true, provider: 'builtin' }, turn))?.settings || {});
+    if (first) wish = translate((await direct('start', { quiet: true, provider: 'builtin' }, turn))?.settings || {}, true);
     if (turn !== state.turn) return;
     stage.points.visible = true;
     await change(wish, { play: true });
@@ -447,9 +458,13 @@ addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])]
 
 // ------------------------------------------------------------------------------------------------ the director
 /** The director's names -> the page's. */
-function translate(s) {
-  const out = {};
-  for (const k of ['size', 'depth', 'brightness', 'contrast', 'sculpt', 'detail', 'block']) if (s[k] !== undefined) out[k] = s[k];
+/** The director's words -> the page's. Full 3D has its own true depth, so a first guess from the picture is not for it. */
+const trueDepth = () => (state.kind === 'solid' && state.shape?.kind === 'solid' ? state.shape.extent[2] / Math.max(state.shape.extent[0], state.shape.extent[1]) : 0);
+function translate(s, first = false) {
+  const out = {}, own = trueDepth();
+  if (own && s.depth !== undefined && !first) out.deep = Math.min(2, Math.max(0.5, s.depth / own));
+  for (const k of ['size', ...(own ? [] : ['depth']), 'width', 'brightness', 'contrast', 'sculpt', 'detail', 'block']) if (s[k] !== undefined) out[k] = s[k];
+  if (out.depth) out.depth = Math.min(0.8, out.depth);
   if (s.light_x !== undefined || s.light_y !== undefined) out.light = [s.light_x ?? state.set.light[0], s.light_y ?? state.set.light[1]];
   return out;
 }
@@ -458,15 +473,15 @@ async function direct(moment, { message, shot, quiet, provider } = {}, turn = st
   try {
     const r = await (await api('/api/director', { id: state.id, moment, shot, provider: provider || state.provider, local: state.local, context: {
       message, history: state.history, max_size: state.max, facts: state.shape?.facts,
-      settings: { size: s.size, depth: s.depth, brightness: s.brightness, contrast: s.contrast, sculpt: s.sculpt, light_x: s.light[0], light_y: s.light[1], detail: s.detail, block: Array.isArray(s.block) ? s.block.join('x') : s.block, kind: state.kind } } })).json();
+      settings: { size: s.size, depth: trueDepth() * s.deep || s.depth, width: s.width, brightness: s.brightness, contrast: s.contrast, sculpt: s.sculpt, light_x: s.light[0], light_y: s.light[1], detail: s.detail, block: Array.isArray(s.block) ? s.block.join('x') : s.block, kind: state.kind } } })).json();
     return turn === state.turn ? r : null;
   } catch (e) { if (!quiet && turn === state.turn) say('note', e.message); return null; } finally { wait?.remove(); }
 }
 /** Apply an answer: say it, change the settings, offer to undo. */
-async function follow(r) {
+async function follow(r, first = false) {
   if (!r) return;
   if (r.note) say('note', r.note + ' The built-in rules answered instead.');
-  const wish = translate(r.settings), before = JSON.parse(JSON.stringify(state.set)), kind = r.settings.kind;
+  const wish = translate(r.settings, first), before = JSON.parse(JSON.stringify(state.set)), kind = r.settings.kind;
   const line = r.reply && say('you', r.reply);
   await change(wish);
   for (const b of document.querySelectorAll('#talk button')) b.remove();   // only the last change can be undone
@@ -476,7 +491,7 @@ async function follow(r) {
   }
 }
 async function review(start, turn) {
-  await follow(start);
+  await follow(start, true);
   if (!start || start.provider === 'builtin' || turn !== state.turn || !state.check) return;
   await follow(await direct('review', { shot: stage.snapshot() }, turn));
 }

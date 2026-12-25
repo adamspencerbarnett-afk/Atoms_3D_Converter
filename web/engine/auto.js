@@ -61,11 +61,11 @@ export function blockFor(extent, choice, m = MACHINE) {
   return ok.sort((a, b) => a[0] * a[1] * a[2] - b[0] * b[1] * b[2])[0] || null;
 }
 
-/** The largest size (mm) the shape may have in the block, or in the machine's largest block when that is automatic. */
-export function maxSize(shape, depthShare, choice, m = MACHINE) {
+/** `form`: { depth (share of size), width, deep }. The largest size (mm) the shape may have in the block, or in the machine's largest block when that is automatic. */
+export function maxSize(shape, form, choice, m = MACHINE) {
   let best = 0;
   for (const b of choice === 'auto' ? blocksFor(m) : [choice]) {
-    const w = wallOf(b, m), e = shapeSize(shape, { size: 100, depth: 100 * depthShare }), extra = shells(7, m.limitZ * SPARE, m);
+    const w = wallOf(b, m), e = shapeSize(shape, { ...form, size: 100, depth: 100 * form.depth }), extra = shells(7, m.limitZ * SPARE, m);
     const k = Math.min((b[0] - 2 * w) / e[0], (b[1] - 2 * w) / e[1], (b[2] - 2 * w - extra) / Math.max(e[2], 1e-6));
     best = Math.max(best, Math.floor(100 * k));
   }

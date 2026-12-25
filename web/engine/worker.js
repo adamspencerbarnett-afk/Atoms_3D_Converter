@@ -12,7 +12,7 @@ const pause = () => new Promise((r) => setTimeout(r));
 
 /** Surface at its real size -> safe dots, centred in the block. */
 function lay(o, machine, detail, tell) {
-  const mesh = placeShape(shape, { size: o.size, depth: o.depth, gap: machine.limitXY * 1.1 });
+  const mesh = placeShape(shape, { size: o.size, depth: o.depth, width: o.width, deep: o.deep, gap: machine.limitXY * 1.1 });
   mesh.kind = shape.kind;
   const plan = planDots(mesh, { ...o, detail }, machine);
   if (!plan.block) return { plan };

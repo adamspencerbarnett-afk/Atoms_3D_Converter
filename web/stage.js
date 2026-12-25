@@ -140,7 +140,7 @@ export class Stage {
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
     this.points.geometry.dispose();
     this.points.geometry = this.cover.geometry = g;
-    this.stretch(1, 1);
+    this.stretch(1, 1, 1);
     let lo = Infinity, hi = -Infinity;
     for (let i = 2; i < dots.xyz.length; i += 3) { const z = dots.xyz[i]; if (z < lo) lo = z; if (z > hi) hi = z; }
     this.uniforms.span.value.set(lo - 0.5, hi + 0.5);
@@ -149,7 +149,7 @@ export class Stage {
   }
 
   /** While a slider moves: the last dots simply stretched on screen. The real ones follow on release. */
-  stretch(xy, z) { this.points.scale.set(xy, xy, z); this.cover.scale.set(xy, xy, z); }
+  stretch(x, y, z) { this.points.scale.set(x, y, z); this.cover.scale.set(x, y, z); }
 
   /**
    * How a full 3D figure is shown. Solid: its near side covers its far side, so it can be looked at all the way round. Off: see-through,

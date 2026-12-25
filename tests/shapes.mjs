@@ -22,7 +22,7 @@ export function ball(r = 0.5, n = 90) {
   return { kind: 'solid', extent: [1, 1, 1], position: Float32Array.from(position), index: Uint32Array.from(index), light: new Uint8Array(position.length / 3).fill(200) };
 }
 export function make(shape, set, machine = MACHINE) {
-  const mesh = placeShape(shape, { size: set.size, depth: set.size * 0.38, gap: machine.limitXY * 1.1 });
+  const mesh = placeShape(shape, { size: set.size, depth: set.size * 0.38, width: set.width, deep: set.deep, gap: machine.limitXY * 1.1 });
   mesh.kind = shape.kind;
   const plan = planDots(mesh, { detail: 'light', block: 'auto', ...set }, machine);
   if (!plan.block) return { mesh, plan };

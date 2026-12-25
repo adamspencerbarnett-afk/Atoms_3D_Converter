@@ -213,8 +213,8 @@ for (const id of ['size', 'depth', 'brightness', 'contrast', 'sculpt']) {
   $(id).addEventListener('input', (e) => change({ [id]: +e.target.value }, { live: true }));
   if (id === 'size' || id === 'depth') $(id).addEventListener('change', () => lay());
 }
-for (const id of ['width', 'deep']) {                         // half to double, true in the middle, which is easy to find again
-  $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 ? 1 : 2 ** e.target.value }, { live: true }));
+for (const id of ['width', 'deep']) {                         // half to double, true in the middle, which a drag finds easily
+  $(id).addEventListener('input', (e) => change({ [id]: Math.abs(e.target.value) < 0.05 && e.target.matches(':active') ? 1 : 2 ** e.target.value }, { live: true }));
   $(id).addEventListener('change', () => lay());
 }
 $('detail').addEventListener('change', (e) => change({ detail: e.target.value }));

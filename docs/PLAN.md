@@ -96,6 +96,9 @@ correct a side. The relief of the front appears first; full 3D follows from all 
   gaps widen. Gaps are never made smaller to gain brightness; a larger share of the dots is lit instead.
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: dots hidden from the front by other parts are thinned ("Fade the back"), or the far side shows through the near one.
+- The page shows full 3D "Solid" (the near side covers the far side, lit from where you stand, nothing faded) or "In glass" (see-through, as
+  engraved). This changes the picture only, never the file.
+- Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
 - Block: the smallest usual block that keeps the wall margin (4 mm or 5 % of the side, whichever is more), or the
   user's own block, which then limits the size.
 

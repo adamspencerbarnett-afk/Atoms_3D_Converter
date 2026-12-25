@@ -49,6 +49,7 @@ async function show(which, mm, play = false) {
   if (key !== `${name}-${size}`) return;                      // someone clicked on
   stage.setTone({ brightness: 0, contrast: 0, sculpt: 0, light: [0, 0], front: c.front });
   stage.setBlock(c.block);
+  stage.setSolid(Boolean(e.round), 10 * c.gap, c.slack);      // a full 3D figure hides its own far side
   stage.setDots({ xyz: c.xyz, normal: new Int8Array(c.xyz.length), lum: new Uint8Array(c.count).fill(255), rank: new Float32Array(c.count) }, play);
   ['width', 'height', 'depth'].forEach((k, i) => { $('l-' + k).textContent = `${c.block[i]} mm`; });
   $('gap').textContent = `${c.gap.toFixed(3)} mm`;

@@ -87,6 +87,15 @@
 </section>
 
 <!-- Safety readout and save button -->
+<!-- How a full 3D figure is shown. Changes the picture only, never the file -->
+<div id="look" role="radiogroup" aria-label="View" hidden>
+  <div class="kind">
+    <label title="The near side covers the far side, so you can look at it from every side"><input type="radio" name="look" value="solid" checked><span>Solid</span></label>
+    <label title="See-through, as the dots will look in the crystal"><input type="radio" name="look" value="glass"><span>In glass</span></label>
+  </div>
+  <p class="hint"></p>
+</div>
+
 <footer id="gauge" hidden>
   <div class="safe" id="safe"><b></b><span></span></div>
   <dl>

@@ -78,6 +78,6 @@ export function planDots(mesh, o, m = MACHINE) {
   const block = blockFor(mesh.extent, o.block, m);
   if (!block) return { ...s, block: null };
   const w = wallOf(block, m), back = mesh.kind === 'solid' ? 0 : shells(s.layers, s.gapZ, m) / 2;
-  return { ...s, block, wall: w, shift: back, beam: m.beam, inward: mesh.kind === 'solid' || m.beam === 'y' ? 'normal' : 'back',
+  return { ...s, block, wall: w, shift: back, beam: m.beam, inward: mesh.kind === 'solid' || m.beam === 'y' ? 'normal' : 'back', closed: mesh.kind === 'solid',
     bounds: { min: block.map((v) => -v / 2 + w), max: block.map((v) => v / 2 - w) } };
 }

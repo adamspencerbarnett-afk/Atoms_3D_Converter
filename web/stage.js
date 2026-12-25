@@ -35,19 +35,30 @@ export class Stage {
     this.scene.add(this.block);
 
     this.uniforms = { lamp: { value: new THREE.Vector3(0, 0, 1) }, sculpt: { value: 0.3 }, gain: { value: 1 }, lift: { value: 0 }, level: { value: 1 }, curve: { value: 1.5 }, limb: { value: 0 }, rear: { value: 0 },
+      solid: { value: 0 }, eye: { value: new THREE.Vector2(0, 1) }, near: { value: null }, slack: { value: 1 }, wide: { value: 0.5 }, planes: { value: new THREE.Vector2(1, 4000) },
       px: { value: 1 }, spot: { value: 0.075 }, reveal: { value: 1 }, span: { value: new THREE.Vector2(-1, 1) }, laser: { value: LASER }, glow: { value: 1.9 } };
     this.points = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
         attribute vec3 n; attribute float lum, rank, hid;
-        uniform float px, spot, reveal; uniform vec2 span; varying float a; varying float hot;
+        uniform float px, spot, reveal, solid, slack, wide; uniform vec2 span, eye, planes; uniform highp sampler2D near; varying float a; varying float hot;
         ${GLSL}
+        float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
+          float z = planes.x * planes.y / (planes.y - texture2D(near, at).x * (planes.y - planes.x));
+          return step(z, far - slack);
+        }
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           float d = spot * px / -mv.z, size = max(d, 1.5);          // real size on screen, never under 1.5 pixels
           float level = mix(span.x, span.y, reveal);               // the laser works from the back to the front
-          bool on = rank < density(lum, n, hid) && position.z <= level + 0.001;
+          vec3 m = mix(n, vec3(n.x * eye.y - n.z * eye.x, n.y, n.x * eye.x + n.z * eye.y), solid);   // a solid figure is lit from where you stand
+          float share = density(lum, m, hid * (1.0 - solid));
+          if (solid > 0.5) {
+            vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5, r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
+            share *= 1.0 - 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
+          }
+          bool on = share > 0.0001 && rank < share && position.z <= level + 0.001;
           hot = reveal < 1.0 ? smoothstep(1.6, 0.0, level - position.z) : 0.0;
           a = min(1.0, (d * d) / (size * size));                   // a dot drawn larger is drawn fainter: zoom keeps the brightness
           gl_PointSize = on ? size : 0.0;
@@ -63,6 +74,21 @@ export class Stage {
     this.points.frustumCulled = false;
     this.points.renderOrder = 2;
     this.block.add(this.points);
+
+    // Every dot as a small disc, depth only: what the figure itself covers, seen from the camera.
+    this.cover = new THREE.Points(this.points.geometry, new THREE.ShaderMaterial({
+      uniforms: this.uniforms, colorWrite: false,
+      vertexShader: /* glsl */ `
+        uniform float px, wide, reveal; uniform vec2 span;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = position.z <= mix(span.x, span.y, reveal) + 0.001 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+          gl_PointSize = max(1.0, 0.5 * wide * px / -mv.z);       // the picture of the depths is half the size
+        }`,
+      fragmentShader: /* glsl */ `void main() { if (length(gl_PointCoord - 0.5) > 0.5) discard; gl_FragColor = vec4(1.0); }` }));
+    this.cover.frustumCulled = false;
+    this.depths = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+    this.uniforms.near.value = this.depths.depthTexture;
 
     this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: LASER, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
     this.sheet.renderOrder = 5;
@@ -112,8 +138,8 @@ export class Stage {
     g.setAttribute('rank', new THREE.BufferAttribute(dots.rank, 1));
     g.setAttribute('hid', new THREE.BufferAttribute(dots.hidden ?? new Uint8Array(dots.rank.length), 1));
     this.points.geometry.dispose();
-    this.points.geometry = g;
-    this.points.scale.set(1, 1, 1);
+    this.points.geometry = this.cover.geometry = g;
+    this.stretch(1, 1);
     let lo = Infinity, hi = -Infinity;
     for (let i = 2; i < dots.xyz.length; i += 3) { const z = dots.xyz[i]; if (z < lo) lo = z; if (z > hi) hi = z; }
     this.uniforms.span.value.set(lo - 0.5, hi + 0.5);
@@ -122,7 +148,17 @@ export class Stage {
   }
 
   /** While a slider moves: the last dots simply stretched on screen. The real ones follow on release. */
-  stretch(xy, z) { this.points.scale.set(xy, xy, z); }
+  stretch(xy, z) { this.points.scale.set(xy, xy, z); this.cover.scale.set(xy, xy, z); }
+
+  /**
+   * How a full 3D figure is shown. Solid: its near side covers its far side, so it can be looked at all the way round. Off: see-through,
+   * as dots in glass are. `wide`: a disc (mm) that closes the gaps between dots; `slack`: how far behind the near side (mm) dots still show.
+   */
+  setSolid(on, wide = 0.5, slack = 1) {
+    this.uniforms.solid.value = on ? 1 : 0;
+    this.uniforms.wide.value = wide;
+    this.uniforms.slack.value = slack;
+  }
 
   setTone(tone) {
     this.uniforms.glow.value = 1.9 * Math.pow(Math.min(1, 200 / (tone.front || 200)), 0.8);   // the eye adapts to a denser cloud
@@ -178,6 +214,7 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(ratio);
     this.composer.setSize(w, h);
+    this.depths.setSize(Math.ceil((w * ratio) / 2), Math.ceil((h * ratio) / 2));
     const css = getComputedStyle(this.canvas.parentElement), pad = (k) => parseFloat(css.getPropertyValue(k)) || 0;
     const l = pad('--free-left'), r = pad('--free-right'), t = pad('--free-top'), b = pad('--free-bottom');
     this.free = { w: Math.max(100, w - l - r), h: Math.max(100, h - t - b), full: h };
@@ -215,6 +252,14 @@ export class Stage {
     this.sheet.material.opacity += (sheet - this.sheet.material.opacity) * Math.min(1, dt * 10);
     this.controls.autoRotate = !calm && (this.idle || t - (this.touched ?? -1e9) > 1e12);
     this.controls.update();
+    if (u.solid.value) {
+      const { x, z } = this.camera.position, l = Math.hypot(x, z) || 1;
+      u.eye.value.set(x / l, z / l);
+      this.renderer.setRenderTarget(this.depths);
+      this.renderer.clear();
+      this.renderer.render(this.cover, this.camera);
+      this.renderer.setRenderTarget(null);
+    }
     this.composer.render();
     this.place();
   }
@@ -235,9 +280,10 @@ export class Stage {
   snapshot(side = 720) {
     const cam = new THREE.PerspectiveCamera(20, 1, 1, 3000), [w, h, d] = this.goal, t = new THREE.WebGLRenderTarget(side, side, { samples: 4, colorSpace: THREE.SRGBColorSpace });
     cam.position.z = (Math.max(w, h) * 1.08) / 2 / Math.tan((10 * Math.PI) / 180) + d / 2;
-    const u = this.uniforms, keep = [u.px.value, u.reveal.value];
+    const u = this.uniforms, keep = [u.px.value, u.reveal.value, u.solid.value];
     u.px.value = side / (2 * Math.tan((10 * Math.PI) / 180));
     u.reveal.value = 1;
+    u.solid.value = 0;                                        // it judges the engraving, so as it is in glass
     this.plinth.visible = false;
     const r = this.renderer, px = new Uint8Array(side * side * 4);
     r.setRenderTarget(t);
@@ -245,7 +291,7 @@ export class Stage {
     r.readRenderTargetPixels(t, 0, 0, side, side, px);
     r.setRenderTarget(null);
     this.plinth.visible = true;
-    [u.px.value, u.reveal.value] = keep;
+    [u.px.value, u.reveal.value, u.solid.value] = keep;
     t.dispose();
     const c = document.createElement('canvas'), g = c.getContext('2d');
     c.width = c.height = side;

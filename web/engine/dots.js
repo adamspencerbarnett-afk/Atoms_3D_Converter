@@ -59,10 +59,46 @@ class Buckets {
 }
 
 /**
+ * Is a point inside a closed surface? Looks along z from the point and counts the walls in front of it: entering +1, leaving -1.
+ * `cell` (mm): the walls are kept for one line of sight per cell.
+ */
+export function insideOf({ position: V, index: T }, cell) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < V.length; i += 3) { x0 = Math.min(x0, V[i]); x1 = Math.max(x1, V[i]); y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); }
+  x0 -= cell * 0.3137; y0 -= cell * 0.2719;                    // odd offsets: a line of sight never runs along an edge
+  const w = Math.floor((x1 - x0) / cell) + 1, h = Math.floor((y1 - y0) / cell) + 1, from = new Uint32Array(w * h + 1);
+  const walls = (put) => {
+    for (let t = 0; t < T.length; t += 3) {
+      const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3;
+      const ax = (V[a] - x0) / cell - 0.5, ay = (V[a + 1] - y0) / cell - 0.5, bx = (V[b] - x0) / cell - 0.5, by = (V[b + 1] - y0) / cell - 0.5, cx = (V[c] - x0) / cell - 0.5, cy = (V[c + 1] - y0) / cell - 0.5;
+      const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), i1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx))), j0 = Math.max(0, Math.ceil(Math.min(ay, by, cy))), j1 = Math.min(h - 1, Math.floor(Math.max(ay, by, cy)));
+      if (i0 > i1 || j0 > j1) continue;
+      const all = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      if (!all) continue;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const u = ((bx - i) * (cy - j) - (by - j) * (cx - i)) / all, v = ((cx - i) * (ay - j) - (cy - j) * (ax - i)) / all, s = 1 - u - v;
+        if (u >= 0 && v >= 0 && s >= 0) put(j * w + i, V[a + 2] * u + V[b + 2] * v + V[c + 2] * s, all > 0 ? 1 : -1);
+      }
+    }
+  };
+  walls((k) => { from[k + 1]++; });
+  for (let k = 0; k < w * h; k++) from[k + 1] += from[k];
+  const at = from.slice(0, w * h), deep = new Float32Array(from[w * h]), way = new Int8Array(from[w * h]);
+  walls((k, z, s) => { deep[at[k]] = z; way[at[k]++] = s; });
+  return (x, y, z) => {
+    const i = Math.floor((x - x0) / cell), j = Math.floor((y - y0) / cell);
+    if (i < 0 || j < 0 || i >= w || j >= h) return false;
+    let n = 0;
+    for (let k = from[j * w + i], end = from[j * w + i + 1]; k < end; k++) if (deep[k] > z) n += way[k];
+    return n !== 0;
+  };
+}
+
+/**
  * mesh: { position: Float32Array (mm, x right, y up, z towards the viewer), index: Uint32Array, normal: Float32Array,
  *         lum: Float32Array (0-1 per vertex), thick?: Float32Array (mm of material behind each vertex) }
  * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), layers, layerGap (gap units, >= 1),
- *      inward: 'normal' | 'back', bounds: {min:[3], max:[3]} the part of the block dots may use, seed, onProgress }
+ *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use, seed, onProgress }
  * -> { count, xyz, normal, lum, rank, clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
  */
 export function layDots(mesh, o) {
@@ -70,7 +106,7 @@ export function layDots(mesh, o) {
   const beamY = o.beam === 'y';
   const sx = 1 / o.gapXY, sy = 1 / (beamY ? o.gapZ : o.gapXY), sz = 1 / (beamY ? o.gapXY : o.gapZ);
   const layers = Math.max(1, o.layers | 0), layerGap = Math.max(1, o.layerGap || 1.1);
-  const triangles = T.length / 3;
+  const triangles = T.length / 3, inside = o.closed && layers > 1 ? insideOf(mesh, 0.6 * Math.min(o.gapXY, o.gapZ)) : null;
   const cdf = new Float64Array(triangles);                    // running area in gap units
   let area = 0;
   for (let t = 0; t < triangles; t++) {
@@ -126,6 +162,7 @@ export function layDots(mesh, o) {
               if (ox * ox + oy * oy + oz * oz > room * room) continue;
             }
             x -= ox; y -= oy; z -= oz;
+            if (inside && !inside(x, y, z)) continue;         // in a sharp fold "straight in" can lead out of the body
           }
         }
         tried++;

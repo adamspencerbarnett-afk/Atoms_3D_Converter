@@ -75,6 +75,15 @@ const depthMm = () => state.set.size * state.set.depth;
 const tone = () => ({ brightness: state.set.brightness, contrast: state.set.contrast, sculpt: state.set.sculpt, light: state.set.light, level: state.plan?.level ?? 1, front: state.plan?.front, limb: state.kind === 'solid' ? 0.45 : 0, rear: state.kind === 'solid' && $('rear').checked ? 0.9 : 0 });
 let laidFor = null, layNo = 0, layDone = false;        // the wish the dots on the stage answer; is it the final set?
 
+/** Full 3D is shown solid, to look round it, or see-through as in glass. A relief has no far side, so it has no choice. */
+function look() {
+  const round = state.shape?.kind === 'solid', solid = round && document.querySelector('[name=look]:checked').value === 'solid', p = state.plan;
+  $('look').hidden = !round;
+  $('look').lastElementChild.textContent = solid ? 'Drag to see the back.' : $('rear').checked ? 'As engraved, back faded.' : 'As engraved.';
+  if (p?.gapXY) stage.setSolid(solid, 5 * p.gapXY, 1 + p.layers * p.gapZ * 1.1);
+}
+for (const r of document.querySelectorAll('[name=look]')) r.addEventListener('change', look);
+
 /** Lay the real dots for the present size. Resolves when they are on the stage and checked. */
 async function lay({ play = false, draft = true } = {}) {
   if (!state.shape) return;
@@ -91,6 +100,7 @@ async function lay({ play = false, draft = true } = {}) {
         stage.setTone(tone());
         if (d.plan.block) { stage.setBlock(d.plan.block, !stage.points.visible); labels(d.plan.block); }
         stage.setDots(d.dots, false);
+        look();
         stage.points.visible = true;
         laidFor = wish;
         stage.stretch(1, 1);
@@ -104,6 +114,7 @@ async function lay({ play = false, draft = true } = {}) {
     laidFor = wish;
     stage.setBlock(r.plan.block);
     stage.setDots(r.dots, play);
+    look();
     restretch();
     state.count = r.dots.count;
     state.check = r.check;
@@ -217,7 +228,7 @@ pad.addEventListener('keydown', (e) => {
   change({ light: state.set.light.map((v, i) => Math.max(-0.9, Math.min(0.9, v + d[i]))) }, { live: true });
 });
 for (const r of document.querySelectorAll('[name=kind]')) r.addEventListener('change', () => { state.kind = r.value; paint(); build(); });
-$('rear').addEventListener('change', () => change({}));
+$('rear').addEventListener('change', () => { change({}); look(); });
 $('cut').addEventListener('change', () => { state.cut = $('cut').checked; build(); });
 
 // ------------------------------------------------------------------------------------------------ picture -> shape

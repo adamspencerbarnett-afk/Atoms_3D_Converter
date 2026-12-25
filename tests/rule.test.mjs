@@ -51,3 +51,11 @@ test('thin parts keep their dots inside; a mesh with broken normals neither hang
   assert.equal(layDots(leaf, { gapXY: 0.1, gapZ: 0.3, layers: 3, inward: 'normal' }).count, 0);
   assert.equal(checkDots(Float32Array.from([0, 0, NaN]), limits(MACHINE)).broken, 1);
 });
+
+test('deeper shells of a full 3D shape stay inside it, however thin it is', () => {
+  const position = Float32Array.from([-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1], (v, i) => v * (i % 3 === 2 ? 0.006 : 0.5));
+  const index = Uint32Array.from([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
+  const { dots, plan } = make({ kind: 'solid', extent: [1, 1, 0.012], position, index, light: new Uint8Array(8).fill(200) }, { size: 40 });
+  assert.ok(plan.layers > 1 && dots.count > 1000);
+  for (let i = 2; i < dots.xyz.length; i += 3) assert.ok(Math.abs(dots.xyz[i]) < 0.2401, `a dot ${Math.abs(dots.xyz[i]) - 0.24} mm outside`);
+});

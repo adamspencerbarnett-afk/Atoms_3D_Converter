@@ -492,7 +492,7 @@ function glass(side, strength, shine) {
       }
       void main() {
         vec3 e = normalize(cameraPosition - p), m = normalize(n) * (gl_FrontFacing ? 1.0 : -1.0), r = reflect(-e, m);
-        float edge = pow(1.0 - abs(dot(e, m)), 4.0);
+        float edge = pow(max(0.0, 1.0 - abs(dot(e, m))), 4.0);      // max: a hair below 0 gives no number, and the bloom makes a black square of that one pixel
         float light = lamp(r, vec3(-1.0, 0.25, 0.55), vec2(0.16, 0.9), 0.05) * 0.55 + lamp(r, vec3(1.0, 0.1, 0.35), vec2(0.06, 1.1), 0.03) * 0.7
                     + lamp(r, vec3(0.1, 1.0, 0.3), vec2(0.5, 0.16), 0.06) * 0.6 + lamp(r, vec3(0.35, 0.2, -1.0), vec2(0.5, 0.05), 0.04) * 0.4;
         vec3 flat_ = abs(m);

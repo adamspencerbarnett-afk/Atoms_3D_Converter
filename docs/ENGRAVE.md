@@ -20,7 +20,8 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 
   An infrared (1064 nm) crystal laser is not covered by these sources. Start with the green limits and the test crystal.
 - Careful start for a green laser: a [laboratory test](https://arxiv.org/abs/2512.20506) on BK7 glass found cracks closer than 0.09 mm across and 0.27 mm along
-  the beam. If your test crystal cracks, enter those two numbers.
+  the beam. If your test crystal cracks, enter those two numbers. Power counts here: in that test a crack grew from about 0.12 mm to 0.23 mm along the beam between
+  low and full power. If dots join up along the beam, lower the power first, or enter 0.20 mm along the beam.
 - **Keep the safe limits** (also under **Advanced settings**): on, the app never goes below them. Off, you can enter closer gaps here, or push
   **Dot count** past its red line. The dots can then join up, turn cloudy or break the crystal, so the app marks the page, the setup sheet and
   the file name. Use a spare piece and low power.
@@ -29,7 +30,8 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 - **Save** keeps these numbers in a small file, **Load** brings them back: one file for each laser, or to take them to another computer.
 
 ## 2. Engrave the test crystal
-1. In **Machine**, choose **Test crystal**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each.
+1. In **Machine**, choose **Test crystal**. You get `test-crystal-80x50x50.ply`: six patches, with 1 to 6 marks below each, and above them
+   six grey steps.
 2. Engrave it in an 80 x 50 x 50 mm block, with the power your maker recommends for inner engraving.
 3. Look at the patches in strong side light. Reject any with cracks, joined-up dots or a yellow haze.
 4. Find the tightest clean patch. In **Machine**, enter the **next wider** gap. If that is below the safe limit, you have to turn
@@ -44,8 +46,23 @@ Open **Machine** in the app (or on [the website](https://adamspencerbarnett-afk.
 | 5 | 0.10 mm | 0.20 mm | 0.07 mm | 0.12 mm |
 | 6 | 0.12 mm | 0.24 mm | 0.08 mm | 0.12 mm |
 
-The patches run from the widest gap to the tightest, so the useful ones are done first if the glass gives way. These gaps go
+The grey steps come first, then the patches from the widest gap to the tightest, so the useful ones are done first if the glass gives way. These gaps go
 below the safe limit on purpose: use a spare block and stop if it cracks. If no patch is clean, lower the power and try again.
+
+### Match the screen to your laser
+A stronger laser makes bigger dots, and bigger dots make a whiter, flatter picture from the same file. The six grey steps show how your laser does it:
+
+| Step, from the left | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Share of the dots of a usual picture | 5 % | 10 % | 20 % | 35 % | 60 % | 100 % |
+
+1. Stand the crystal up, front towards you, on its light base in a dark room.
+2. Open **Machine**. **Dot strength** has the same six steps beside it. Move it until they look like yours. Go by how the steps differ from each other, not by how bright your
+   lamp is.
+3. Not sure? Hold a page of black print behind step 6 in daylight. At 50 % you see about two thirds of its blackness through the dots, at 100 % about half, at 200 % about a fifth.
+4. Look at your picture again. If it is now too white and flat, lower **Dot count** or **Brightness**, or raise **Contrast**. If it is too faint, raise **Dot count**.
+
+Dot strength changes the picture on the page only, never the file. Use the same power for the test crystal and for your pictures: with other power the dots are different.
 
 ## 3. Save your picture
 1. Enter the **crystal's** width, height and depth as you measured them. Put your objects in and size them: the app lays new dots for every size and
@@ -95,11 +112,18 @@ count, compare it with the setup sheet.
 4. Too faint: raise **Dot count** in the app, up to the red line, or **Skin thickness** by a layer, before you raise the power.
 5. Cracks or milky spots: lower **Dot count**, widen the gaps in **Machine**, or lower the power. Change one thing at a time.
 
-## 6. Write this down
+## 6. What to expect
+- **From the front** the crystal should look much like the page: the light and dark parts follow measurements on a real crystal ([how](RESEARCH.md#screen-and-print)).
+- **From the side** it is whiter and less detailed. The dots are long along the beam, and the page shows that too.
+- **In daylight** it is a pale, see-through white. The page shows a dark room with the light base on. Put it on a dark background to see the most.
+- **It sparkles** a little when you or the lamp move. The page does not show that.
+- The soft glow on the page is an estimate, and so is how far the light of the base reaches up.
+
+## 7. Write this down
 It is what is needed to improve the app. Post it as an [issue](https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/issues):
 - Laser (make, wavelength, power setting, pulse rate) and laser software
 - Crystal (glass, size)
 - Test crystal: the number of marks under the tightest clean patch
 - Did the software show the same measures and dot count as the setup sheet?
 - Was the picture the right way round, upright and at the right depth?
-- A photo of the crystal from the front and from the side, on a dark background
+- A photo of the crystal from the front and from the side, on a dark background, and one of the test crystal's grey steps with your Dot strength

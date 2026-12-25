@@ -9,7 +9,7 @@ const MARK = 0.4;                                             // light a full ma
 const SOFT = 0.62;                                            // from here on light grows ever more slowly: bright skin keeps its shading instead of turning into one white patch
 
 /**
- * s: { brightness -1..1 (evens out dark and light pictures), contrast -2..2, sculpt 0..2 (0 = the picture's own light, 1 = the lamp, 2 = a
+ * s: { brightness -1..1 (evens out dark and light pictures), contrast -2..5, sculpt 0..2 (0 = the picture's own light, 1 = the lamp, 2 = a
  *      harder lamp), light [x, y],
  *      fill: the Dot count control: 1 = the start, less = fewer dots everywhere, more = up to nearly all of the set, brightest parts first;
  *      texture, folds, sharp 0..2: how much of marks.js goes into the light, detail 0..2: all three at once; dark, bright -1..1: more or fewer dots in

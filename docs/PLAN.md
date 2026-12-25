@@ -134,7 +134,8 @@ correct a side. The relief of the front appears first; full 3D follows from all 
 - Full 3D: thin parts (ears, fingers) take fewer shells, so no dot falls outside the body.
 - Full 3D: the back gets the lamp's light like the front, and all of it goes into the file. "Fade the back" thins what the front hides.
 - The crystal stands on a light base, as it will on a shelf. Its colour and strength are view only. There is one view, as in the glass, with exactly the dots
-  of the file. (A "Solid" and a "Slice" view were taken out again: the user needs the normal one only.) How much a dense near side hides the far side (`VEIL`) is an estimate, not measured on a crystal.
+  of the file. (A "Solid" and a "Slice" view were taken out again: the user needs the normal one only.) How white a number of dots looks, how much it hides (`VEIL`, `SIDE`) and how long a dot is (`LONG`) were
+  checked against photographed crystals: [RESEARCH.md](RESEARCH.md#screen-and-print). The glow and the fading of the base's light are estimates.
 - Deeper shells do not lie at fixed steps: their depth drifts by up to one step from place to place (`drifts`). At fixed steps they showed
   as rows from the side. The front shell stays exactly on the surface, and the gap rule is unchanged. A test measures the rows.
 - Full 3D: deeper shells must lie inside the body (`insideOf`). In sharp folds the surface's direction is unreliable and "straight in" can lead out.
@@ -150,7 +151,7 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 |---|---|---|
 | **Dot count** | whiter or clearer | up to the safe mark it uses more of the safe dots (`fillFor`). Past it, only with the safe limits off, the gaps shrink to half (`pressed`) |
 | **Detail** | eyes, hair, cloth and edges stand out | one knob for Sharpness, Clothing and texture, and Folds and edges together |
-| **Contrast** | light and dark parts further apart, -200 to 300 | the slope of the tone curve. Past 200 contours get clearer still, and the lightest parts lose their fine marks |
+| **Contrast** | light and dark parts further apart, -200 to 500 | the slope of the tone curve. Past 200 contours get clearer still, and the lightest parts lose their fine marks. Near 500 it is almost black and white |
 | **Light and shadow** | shapes the figure with a lamp | how much a spot's direction counts. The ball aims the lamp |
 | **Skin thickness** | fewer layers: sharper. More: whiter, softer | how many layers of dots, 1 to 10, from the surface in. The gaps stay, so every number is safe |
 | **Sharpness** | single hairs, lashes, stitches | the same as Clothing and texture, for the finest lines only |
@@ -169,7 +170,9 @@ Brightness in glass is the number of dots and nothing else. So every knob answer
 - Red is only on Dot count, because it is the only slider that can go past the safe limits. Under Machine, a gap below them turns red.
 - The fine "ghost" look comes from small dots, close together, on a picture whose shadows were opened first (`tone` in pictures.py). A solid white look is
   Dot count past the red line: past the safe limits, so the page, the setup sheet and the file name say so.
-- On screen a dot has the size of a real one (`SPOT`: UV 0.03 mm, green 0.04 mm). It was 0.075 mm at first, which hid the fine lines.
+- On screen a dot has the size of a real one (`SPOT`: UV 0.03 mm, green 0.04 mm; `LONG`: 0.11 and 0.2 mm along the beam). It was 0.075 mm at first, which hid the fine lines.
+- **Dot strength** (under Machine, 50 to 200 %) matches the page to one laser: power changes a dot's white area up to four times. The test crystal has six grey steps to compare
+  with. It changes the view only, never the dots, so it is no step for Undo.
 - The dots of a relief are put in an order that looks even from the front, however many of them show (`order.js`). It changes which dots go first, never a place.
 - Dot count stops filling the shadows early: a figure with every dot lit is a flat white shape with no face.
 
@@ -188,7 +191,7 @@ machine's beam. Measurements are drawn like instrument readouts on the block its
 
 ## 8. Risks
 - **The limits are near the edge on purpose**: the closest dots that makers and users report as working, not a laboratory's safe distance. Another machine,
-  glass or pulse energy can need more. The Machine page writes a test crystal (six patches) to find the machine's own limit.
+  glass or pulse energy can need more. The Machine page writes a test crystal: six patches to find the machine's own limit, six grey steps to match the page to it.
 - Spacing is one cause of cracks. Pulse energy, bubbles, heat and handling are the operator's; the setup sheet names them.
 - The file is only as safe as the laser software leaves it: scaling, turning or correcting for the glass twice breaks the
   gaps. The sheet gives the outside measures of the dots so that a change is noticed.

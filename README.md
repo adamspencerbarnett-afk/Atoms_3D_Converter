@@ -27,7 +27,8 @@ every dot before it lets you save.
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
-- Shows the crystal on a light base, with exactly the dots of the file. The base's colour and strength are for looking only
+- Shows the crystal on a light base, with exactly the dots of the file. Its light and dark follow [measurements on real crystals](docs/RESEARCH.md#screen-and-print), and
+  **Dot strength** matches it to your own laser. The base's colour and strength are for looking only
 - Limits for newer UV lasers and older green ones, set at the closest dots people report as working, for the finest detail. You can turn them off; the app then warns you
 - Opens the shadows of the picture, evens its light and sharpens fine lines before it lays the dots
 - Saves PLY (xTool Studio), STL dots (ComMarker, SeaCAD), DXF dots (older machines) or XYZ, each with a setup sheet
@@ -119,7 +120,7 @@ The app answers this project's own website only. To use it with your copy, name 
 `./run.sh --site https://YOUR-NAME.github.io`
 
 ## Engrave it
-Engrave the **test crystal** first (**Machine**, then **Test crystal**), find your laser's safe gap, then save your picture.
+Engrave the **test crystal** first (**Machine**, then **Test crystal**), find your laser's safe gap, match the screen to it, then save your picture.
 Do not resize the dots in the laser software. [The full guide](docs/ENGRAVE.md) has the steps, with a part for xTool.
 
 | Laser | Safe gap across | Along the beam | Rests on |

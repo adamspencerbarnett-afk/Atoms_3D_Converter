@@ -9,11 +9,10 @@ import { UnrealBloomPass } from './vendor/three/addons/postprocessing/UnrealBloo
 import { OutputPass } from './vendor/three/addons/postprocessing/OutputPass.js';
 import { GLSL, toneUniforms } from './engine/tone.js';
 import { untouched } from './engine/edit.js';
-import { SPOT } from './engine/auto.js';
+import { SPOT, LONG, VEIL, SIDE } from './engine/auto.js';
 import { turner } from './engine/shape.js';
 
 const LASER = new THREE.Color(0x4dff2e);
-const VEIL = 2.0;                                             // how much a dot hides of what is behind it, as a share of its own size
 const LABEL = 6;                                              // px kept free beside the block and its plinth
 const clamp = (v, most) => Math.max(-most, Math.min(most, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,14 +47,14 @@ export class Stage {
 
     // shared by all objects; what each has for itself: Cloud
     this.uniforms = { near: { value: null }, veil: { value: null }, planes: { value: new THREE.Vector2(1, 4000) },
-      tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: SPOT.uv }, laser: { value: LASER }, upto: { value: 1e6 } };
+      tall: { value: 80 }, tint: this.tint, power: this.power, px: { value: 1 }, spot: { value: SPOT.uv }, along: { value: LONG.uv }, strong: { value: 1 }, laser: { value: LASER }, upto: { value: 1e6 } };
     this.clouds = new Map();
     this.covers = new THREE.Scene();
     this.hazes = new THREE.Scene();
     // Which dots there are is decided by `density` alone, exactly as in the file. All that follows is only how light meets them.
     const dot = /* glsl */ `
         attribute vec3 n, mark; attribute vec2 edit; attribute float lum, rank, hid;
-        uniform float px, spot, upto, fresh, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
+        uniform float px, spot, along, strong, upto, fresh, slack, wide, tall; uniform vec2 planes; uniform highp sampler2D near;
         ${GLSL}
         float covered(vec2 at, float far) {                        // 1 where the figure has something nearer to the eye than this dot
           float z = planes.x * planes.y / (planes.y - texture2D(near, at).x * (planes.y - planes.x));
@@ -65,11 +64,14 @@ export class Stage {
           vec2 r = 0.25 * wide * vec2(projectionMatrix[0][0], projectionMatrix[1][1]) / -mv.z;
           return 0.2 * (covered(at, -mv.z) + covered(at + vec2(r.x, 0.0), -mv.z) + covered(at - vec2(r.x, 0.0), -mv.z) + covered(at + vec2(0.0, r.y), -mv.z) + covered(at - vec2(0.0, r.y), -mv.z));
         }
+        // A dot is a tiny crack, long along the beam, which runs through the depth of the crystal. aside: 0 looking along the beam, 1 from the side
+        float aside(vec4 mv) { float c = dot(viewMatrix[2].xyz, normalize(mv.xyz)); return 1.0 - c * c; }
+        float body(float s) { return strong * sqrt(1.0 + ${(SIDE * SIDE - 1).toFixed(2)} * s); }      // from the side it is whiter and hides more
         bool there(vec4 at) { return shows(rank, density(lum, n, hid, mark), edit, hid) && at.z <= max(upto, 1e6 * (1.0 - fresh)) + 0.001; }`;      // an object that is new is engraved from the back to the front
     this.paints = {};
     this.paints.points = { transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `${dot}
-        uniform highp sampler2D veil; uniform float power; varying float a, hot, soft, lit;
+        uniform highp sampler2D veil; uniform float power; varying float a, hot, soft, lit, slim; varying vec2 way;
         void main() {
           vec4 real = modelMatrix * vec4(position, 1.0), mv = viewMatrix * real;
           gl_Position = projectionMatrix * mv;
@@ -77,18 +79,22 @@ export class Stage {
           vec2 at = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
           float through = exp(-texture2D(veil, at).x);   // what the near side lets through of the far side
           float seen = on ? mix(1.0, through, behind(mv, at)) : 0.0;
-          float d = spot * px / -mv.z, size = max(d, 2.6);          // real size on screen; smaller ones melt together as they do for the eye
+          float k = px / -mv.z, d = spot * k, s = aside(mv), size = max(d, 2.6);      // real size on screen; smaller ones melt together as they do for the eye
+          float reach = max(size, k * sqrt(spot * spot * (1.0 - s) + along * along * s));      // and its length, as seen from here
+          vec2 to = viewMatrix[2].xy * -mv.z + mv.xy * viewMatrix[2].z;
+          way = to / max(length(to), 0.0001);
+          slim = reach / size;
           soft = smoothstep(4.0, 2.6, size);
           hot = fresh * smoothstep(1.6, 0.0, upto - real.z);
-          a = seen * (d * d) / (size * size);                      // a dot drawn larger is drawn fainter: zoom keeps the brightness
+          a = seen * body(s) * (d * d) / (size * reach);           // a dot drawn larger is drawn fainter: zoom keeps the brightness
           lit = 0.16 + power * (0.62 + 0.75 * exp(-3.0 * clamp(real.y / tall + 0.5, 0.0, 1.0)));   // room light, and the base from below
-          gl_PointSize = size;
+          gl_PointSize = reach;
           if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        varying float a, hot, soft, lit; uniform vec3 laser, tint; uniform float glow, power;
+        varying float a, hot, soft, lit, slim; varying vec2 way; uniform vec3 laser, tint; uniform float glow, power;
         void main() {
-          vec2 c = gl_PointCoord - 0.5;
+          vec2 q = vec2(gl_PointCoord.x - 0.5, 0.5 - gl_PointCoord.y), c = vec2(dot(q, way), slim * (q.y * way.x - q.x * way.y));
           float r = dot(c, c), s = mix(smoothstep(0.5, 0.25, sqrt(r)), 2.4 * exp(-18.0 * r) * step(r, 0.25), soft);
           vec3 white = mix(vec3(0.86, 0.95, 1.0), mix(tint, vec3(1.0), 0.3), clamp(power * 4.0, 0.0, 1.0));
           gl_FragColor = vec4(mix(white * lit, laser * 2.2, hot) * glow, a * s);
@@ -115,7 +121,7 @@ export class Stage {
           float on = there(real) ? 1.0 - behind(mv, gl_Position.xy / gl_Position.w * 0.5 + 0.5) : 0.0;
           float d = 0.5 * spot * px / -mv.z;
           gl_PointSize = max(2.0, 2.0 * 0.5 * wide * px / -mv.z);
-          t = ${VEIL.toFixed(2)} * on * (d * d) / (gl_PointSize * gl_PointSize);
+          t = ${VEIL.toFixed(2)} * on * body(aside(mv)) * (d * d) / (gl_PointSize * gl_PointSize);
           if (on < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }`,
       fragmentShader: `varying float t; void main() { ${disc} gl_FragColor = vec4(t); }` };
@@ -178,8 +184,8 @@ export class Stage {
   only(ids) { for (const [id, c] of this.clouds) if (!ids.includes(id)) { c.leave(); this.clouds.delete(id); } }
   setDots(dots, play) { this.cloud().setDots(dots); if (play) this.play([0]); }
   setTone(tone) { this.cloud().setTone(tone); }
-  /** How wide one dot of the laser is, mm. */
-  setSpot(mm) { this.uniforms.spot.value = mm; }
+  /** How this laser's dots look: their size, and how strong they are (1 = usual). */
+  setLaser({ type, strength }) { const u = this.uniforms; u.spot.value = SPOT[type]; u.along.value = LONG[type]; u.strong.value = strength; }
   /** Runs the engraving of these objects, back to front. */
   play(ids) {
     this.scanning = false;

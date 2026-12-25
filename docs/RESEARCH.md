@@ -110,6 +110,68 @@ A 3D photo made on Atomm with its strongest settings was measured dot by dot (1,
 - What does carry over is how the picture was prepared: shadows opened (average light 30 before, 82 to 97 after, of 255), light evened, fine lines sharpened. The app
   now does that by itself (`tone` in `atoms/pictures.py`), with Detail, Sharpness, Brightness, Dark parts and Bright parts to adjust it.
 
+## Screen and print
+Measured 2026-12-25. The question: will the finished crystal look like the picture on the page?
+
+**Answer: from the front, light and dark on the page follow a real crystal closely. How strong one dot comes out depends on your laser's power, so there is a control
+to match it (Machine, Dot strength).** No maker or studio was found that publishes such numbers, so they were taken from two sources that show real glass.
+
+**1. A laboratory's microscope pictures** ([paper](https://arxiv.org/abs/2512.20506), Figure S1; green laser, BK7, made by a commercial engraver). A dot is a thin crack,
+long along the beam. It grows with the laser's current:
+
+| Current | Length along the beam | Widest part | |
+|---|---|---|---|
+| 25 A | about 0.12 mm | 0.02 mm | read off the picture |
+| 26 A | about 0.16 mm | 0.02 mm | read off the picture |
+| 27.5 A | 0.231 mm | 0.032 x 0.019 mm | the paper's own measurement. Beyond it, crystals broke more often |
+
+So a little more power makes a dot twice as long and nearly twice as wide: up to four times the white area. In these samples, dots about 0.06 mm apart across and 0.19 mm along
+the beam did not break the glass, but from 26 A on they touch along the beam.
+
+**2. Two crystals with their files** ([Yufeng Zhao, MIT](https://fab.cba.mit.edu/classes/863.25/people/YufengZhao/projects/week-14-glass-engraving-with-uv-laser), xTool F2 Ultra UV,
+50 mm K9 cubes): the same picture on a ball, once with 157,634 and once with 630,126 dots, with photos, videos and both files. The camera was worked out from the cube's
+corners and the light followed through the glass. (The ball came out at 84 % of the file's size, so its usual gap was about 0.032 mm, in one layer, without a visible crack.) Then the
+colour of the wood behind was compared with the number of dots in front of it:
+
+| Dots per mm2 in the line of sight | Of the wood you still see | White, 1 = the whitest part |
+|---|---|---|
+| 58 | 87 % | 0.21 |
+| 163 | 71 % | 0.33 |
+| 335 | 25 % | 0.69 |
+| 569 | 13 % | 0.78 |
+| 975 | 2 % | 0.90 |
+| 1256 | none | 0.94 |
+
+- The readings scatter widely, because the back of the ball does not line up exactly in the photo; one group (735 dots: 28 %, 0.65) is out of line.
+- Both follow one simple rule: white = 1 - exp(-area x dots). Up to about 300 dots per mm2 twice the dots are nearly twice as white; past 1,000 more dots add nothing.
+- The area of one UV dot from the side is about **0.0022 mm2** (this crystal; 0.0035 to 0.006 in a rougher reading of the other one). A dot 0.03 mm wide is then about 0.1 mm long.
+- Four times the dots turned a faint picture into a white one with few greys left. The same dog at 0.03, 0.04 and 0.05 mm shows it from the front:
+  [0.03 is flat, 0.05 has more depth](https://www.l3daccessories.com/blogs/learn/crystal-inner-engraving-xtool-f2-ultra-uv).
+
+**What the page does.** Patches with a known number of dots were drawn and their light read from the screen, as a share of the patch with 433 (the fullest parts of a usual picture):
+
+| Dots per mm2 | 90 | 180 | 300 | 433 | 600 | 900 |
+|---|---|---|---|---|---|---|
+| Screen | 0.22 | 0.47 | 0.76 | 1 | 1.23 | 1.51 |
+| The rule from the photos | 0.28 | 0.51 | 0.77 | 1 | 1.22 | 1.48 |
+
+- So the start settings stay: a usual picture ends at 433 dots per mm2, where the greys are still well apart.
+- Changed: dots are drawn as long as they are (UV 0.11 mm, green 0.2 mm), and from the side they are 1.5 times as strong as from the front. Before, they were round.
+- The two files of the crystals above, drawn by the page, show what the photos show: the first faint, the second white with a bright rim.
+
+| Still an estimate | Why |
+|---|---|
+| A dot's strength seen from the front | both crystals were engraved standing up, so the photos show their dots from the side |
+| The soft glow, and how the light of the base fades towards the top | nobody measured it. In the photos the light was nearly even from bottom to top, but room light was on as well |
+| Glitter | cracks are small mirrors: a lamp from one side makes parts of a real crystal sparkle, and that changes as you move |
+| Your laser | the photos show one machine at one power |
+
+Not usable: the UV pictures in [Creality's guide](https://wiki.creality.com/en/laser-engraver/falcon-t1/guide-to-parameter-optimization-of-uv-internal-engraving) are simulations, as it says itself.
+
+Older notes agree: a dot is much longer along the beam ([US 6,605,797](https://patents.google.com/patent/US6605797B1/en)), more dots in an area look brighter (same), brightness goes with the number of
+dots ([US 6,333,486](https://patents.google.com/patent/US6333486B1/en)), and five greys are enough for a face ([US 6,630,644](https://patents.google.com/patent/US6630644B2/en)). The crystal maker Vitro went from 150 to
+[400 points per mm2](https://www.vitro.de/en/ueber-uns/) for its "HighDefinition" pictures; the fullest parts of a usual picture here have about 430.
+
 ## How many layers
 Measured 2026-12-25 at the new UV spacing. Likeness: how well the dots, blurred as an eye does (0.1 mm), match the light that was wanted (R²).
 

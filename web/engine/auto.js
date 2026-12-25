@@ -9,10 +9,20 @@ export const SAFE = {
 };
 /** The limits of earlier versions: machine settings kept from then move on to the new ones. */
 export const BEFORE = { green: [0.09, 0.27], uv: [0.07, 0.14] };
-/** How wide one dot is, mm. Only for the picture on the page: small dots close together are what makes fine detail. */
+/** One dot, mm: how wide it is, and how long along the beam. Only for the picture on the page. Green: seen under a microscope; UV: worked out from
+ *  photos of a crystal whose file is known (docs/RESEARCH.md, "Screen and print"). */
 export const SPOT = { green: 0.04, uv: 0.03 };
-/** `free`: the user has turned the safe limits off. beam: along z, the crystal lies on its back (the page knows only this); along y, it stands. */
-export const MACHINE = { type: 'uv', free: false, ...SAFE.uv, beam: 'z' };
+export const LONG = { green: 0.2, uv: 0.11 };
+/** The area in which a dot is white and hides what is behind it: VEIL times its width squared from the front, SIDE times as much from the side. */
+export const VEIL = 2, SIDE = 1.5;
+/** How white a patch with this many dots per mm2 comes out from the front, 0 to 1: ever more slowly, because dots cover each other. */
+export const white = (front, { type, strength }) => 1 - Math.exp(-VEIL * SPOT[type] ** 2 * strength * front);
+/** `free`: the user has turned the safe limits off. strength: how strong this laser's dots are, 1 = usual; it changes the picture on the page, never the
+ *  dots. beam: along z, the crystal lies on its back (the page knows only this); along y, it stands. */
+export const MACHINE = { type: 'uv', free: false, ...SAFE.uv, strength: 1, beam: 'z' };
+export const STRENGTH = { least: 0.5, most: 2 };
+/** The grey steps of the test crystal, left to right: the share of the dots each one has. */
+export const STEPS = [0.05, 0.1, 0.2, 0.35, 0.6, 1];
 const LIMITS = ['limitXY', 'limitZ', 'wall'];
 export const safeFor = (m) => SAFE[m.type] ?? SAFE[MACHINE.type];
 /** The machine as it may be used: with the safe limits on, nothing goes below them. */

@@ -89,7 +89,7 @@
   </div>
 
   <div class="field key"><label for="dots">Dot count</label><output id="o-dots"></output><input id="dots" type="range" min="0" max="1.5" step="0.01" aria-describedby="n-dots"><small id="n-dots"></small></div>
-  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="3" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
+  <div class="field key"><label for="contrast">Contrast</label><output id="o-contrast"></output><input id="contrast" type="range" min="-2" max="5" step="0.01" aria-describedby="n-contrast"><small id="n-contrast">Light and dark parts further apart.</small></div>
   <div class="field key"><label for="detail">Detail</label><output id="o-detail"></output><input id="detail" type="range" min="0" max="2" step="0.01" aria-describedby="n-detail"><small id="n-detail">Eyes, hair, cloth and edges stand out more. Fine-tune it under Advanced settings.</small></div>
   <div class="lamp">
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
@@ -245,6 +245,9 @@
   <label class="check"><input type="checkbox" id="m-hold"> Keep the safe limits</label>
   <p id="m-note" class="hint" role="status"></p>
   <p class="hint">Not sure how close your laser can go? Engrave the test crystal once: six patches, <span id="m-gaps"></span>, with 1 to 6 marks below them. Find the tightest clean patch, then enter the next wider gap.</p>
+  <div class="field key" id="f-strength"><label for="m-strength">Dot strength</label><output id="o-strength"></output><input id="m-strength" type="range" min="-1" max="1" step="0.05" aria-describedby="n-strength">
+    <div id="m-steps" role="img" aria-label="The six grey steps of the test crystal, as this dot strength shows them"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <small id="n-strength">Makes the picture here match your laser. The test crystal has these six grey steps too: light it from below in a dark room and move this until both look alike. It changes this view only, never the file.</small></div>
   <div class="ends"><button id="m-test" class="quiet" title="The file of the test crystal, 80 × 50 × 50 mm">Test crystal</button><button id="m-load" class="quiet" title="Load laser settings from a file">Load</button><button id="m-save" class="quiet" title="Save these laser settings as a file">Save</button></div>
 </dialog>
 <script type="module" src="app.js"></script>

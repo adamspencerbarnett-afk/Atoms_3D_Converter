@@ -5,7 +5,7 @@ import { Stage } from './stage.js';
 import { lightControls } from './light.js';
 import { Brush, from as strokesFrom } from './brush.js';
 import { Box } from './box.js';
-import { MACHINE, SAFE, BEFORE, SPOT, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
+import { MACHINE, SAFE, BEFORE, STRENGTH, STEPS, white, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
 import { loadShape } from './engine/shape.js';
 import { safeRoom, roomOf, seat, largestIn, dims, pulled, freeSpot, RANGE } from './engine/scene.js';
 import { pack, unpack } from './project.js';
@@ -1021,7 +1021,7 @@ async function load(file) {
 function tame(raw, base) {
   const s = same(base), num = (k, a, b) => { if (Number.isFinite(raw?.[k])) s[k] = Math.min(b, Math.max(a, raw[k])); };
   num('size', 0.1, CRYSTAL.most); num('depth', ...RANGE.depth); num('width', ...RANGE.width); num('deep', ...RANGE.deep); num('turn', -180, 180); num('dots', 0, state.machine.free ? DOTS.most : DOTS.safe);
-  num('contrast', -2, 3); num('sculpt', 0, 2); num('detail', 0, 2); num('sharp', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('brightness', -1, 1); num('dark', -1, 1); num('bright', -1, 1);
+  num('contrast', -2, 5); num('sculpt', 0, 2); num('detail', 0, 2); num('sharp', 0, 2); num('texture', 0, 2); num('folds', 0, 2); num('brightness', -1, 1); num('dark', -1, 1); num('bright', -1, 1);
   s.layers = Number.isInteger(raw?.layers) ? Math.min(LAYERS.most, Math.max(1, raw.layers)) : null;
   s.rear = Boolean(raw?.rear);
   for (const [k, n, most] of [['light', 2, 0.98], ['at', 3, CRYSTAL.most]]) if (Array.isArray(raw?.[k]) && raw[k].length === n && raw[k].every((v) => Math.abs(v) <= most)) s[k] = [...raw[k]];
@@ -1062,7 +1062,7 @@ $('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.ta
 /** Laser settings from a file or an earlier visit: only what the page knows, inside what its fields allow. */
 function clean(raw) {
   const type = SAFE[raw?.type] ? raw.type : MACHINE.type, s = SAFE[type], num = (v, a, b, or) => (v >= a && v <= b ? +v : or);
-  return keep({ ...MACHINE, type, free: Boolean(raw?.free), limitXY: num(raw?.limitXY, 0.02, 0.5, s.limitXY), limitZ: num(raw?.limitZ, 0.02, 1, s.limitZ), wall: num(raw?.wall, 1, 20, s.wall) });
+  return keep({ ...MACHINE, type, free: Boolean(raw?.free), strength: num(raw?.strength, STRENGTH.least, STRENGTH.most, 1), limitXY: num(raw?.limitXY, 0.02, 0.5, s.limitXY), limitZ: num(raw?.limitZ, 0.02, 1, s.limitZ), wall: num(raw?.wall, 1, 20, s.wall) });
 }
 /** Laser settings to keep. `v`: 2 since the limits moved closer; settings from before that hold the usual limits of then, not the user's own, move along. */
 function kept(m) { return { v: 2, ...m }; }
@@ -1080,8 +1080,18 @@ function showMachine() {
   const m = state.machine;
   $('m-type').value = m.type; $('m-hold').checked = !m.free;
   $('m-xy').value = m.limitXY; $('m-z').value = m.limitZ; $('m-wall').value = m.wall;
+  paintStrength();
   noteMachine();
 }
+/** The slider and the six grey steps beside it: how white this laser's dots come out. */
+function paintStrength() {
+  const m = state.machine, x = Math.log2(m.strength), full = (0.56 * LAYERS.relief) / (1.02 * m.limitXY) ** 2;       // dots per mm2 of the full step, as testblock.js lays it
+  $('m-strength').value = x; $('m-strength').style.setProperty('--at', `${50 + 50 * x}%`);
+  $('o-strength').textContent = `${Math.round(100 * m.strength)}%`;
+  STEPS.forEach((share, k) => { const v = Math.round(255 * Math.min(1, 1.055 * white(full * share, m) ** (1 / 2.4) - 0.055)); $('m-steps').children[k].style.background = `rgb(${v} ${v} ${v})`; });
+}
+$('m-strength').addEventListener('input', (e) => { state.machine.strength = 2 ** e.target.value; stage.setLaser(state.machine); paintStrength(); });
+$('m-strength').addEventListener('change', () => store('machine', kept(state.machine)));
 function noteMachine(raised) {
   const { type, free } = state.machine, s = SAFE[type], values = `${s.limitXY} mm across, ${s.limitZ} mm along the beam, ${s.wall} mm to the glass`;
   const from = `The closest that makers and users of ${type === 'uv' ? 'UV' : 'green'} lasers report as working. Your power, lens and glass decide, so engrave the test crystal first`;
@@ -1096,7 +1106,7 @@ function setMachine(m) {
   const old = JSON.stringify(state.machine), most = Math.max(1, (Math.min(...state.block) - 10) / 2);      // something has to fit between the walls
   state.machine = { ...m, wall: Math.min(m.wall, Math.max(most, m.free ? 0 : SAFE[m.type].wall)) };
   store('machine', kept(state.machine));
-  stage.setSpot(SPOT[state.machine.type]);
+  stage.setLaser(state.machine);
   if (JSON.stringify(state.machine) === old) return;
   if (!state.machine.free) for (const o of state.objects) o.set.dots = Math.min(DOTS.safe, o.set.dots);
   for (const o of ready()) fitIn(o);
@@ -1106,7 +1116,7 @@ function setMachine(m) {
 }
 $('m-type').addEventListener('change', () => { setMachine(clean({ type: $('m-type').value })); showMachine(); });
 for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('change', () => {
-  const asked = { type: $('m-type').value, free: !$('m-hold').checked, limitXY: +$('m-xy').value, limitZ: +$('m-z').value, wall: +$('m-wall').value };
+  const asked = { type: $('m-type').value, strength: state.machine.strength, free: !$('m-hold').checked, limitXY: +$('m-xy').value, limitZ: +$('m-z').value, wall: +$('m-wall').value };
   setMachine(clean(asked));
   const m = state.machine;
   showMachine();
@@ -1114,8 +1124,8 @@ for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('ch
 });
 $('b-machine').addEventListener('click', () => { showMachine(); $('d-machine').showModal(); });
 $('m-save').addEventListener('click', () => {
-  const { type, free, limitXY, limitZ, wall } = state.machine;
-  download(new Blob([JSON.stringify({ app: APP_NAME, laser: kept({ type, free, limitXY, limitZ, wall }) }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
+  const { type, free, limitXY, limitZ, wall, strength } = state.machine;
+  download(new Blob([JSON.stringify({ app: APP_NAME, laser: kept({ type, free, limitXY, limitZ, wall, strength }) }, null, 2)], { type: 'application/json' }), `laser-settings-${type}.json`);
 });
 $('m-test').addEventListener('click', async () => { const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 
@@ -1140,7 +1150,7 @@ function atom() {
 arrange();
 paint();
 paintTools();
-stage.setSpot(SPOT[state.machine.type]);
+stage.setLaser(state.machine);
 stage.setBlock([60, 80, 50], true);
 stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
 stage.setDots(atom(), true);

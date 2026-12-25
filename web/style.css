@@ -249,6 +249,9 @@ dialog ol { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; }
 .grid { display: grid; grid-template-columns: 1fr 190px; gap: 10px 14px; align-items: center; margin-bottom: 16px; }
 .grid select, .grid input { width: 100%; }
 pre { white-space: pre-wrap; font: 13.5px/1.55 Saira, sans-serif; color: var(--soft); background: var(--field); padding: 12px 14px; border-radius: 4px; margin: 0 0 18px; max-height: 40vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* the grey steps of the test crystal, beside its slider */
+#m-steps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 2px 0 8px; padding: 8px; background: #000; border-radius: 4px; }
+#m-steps i { aspect-ratio: 1.6; border-radius: 1px; }
 .ends { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 dialog select { max-width: 280px; }
 

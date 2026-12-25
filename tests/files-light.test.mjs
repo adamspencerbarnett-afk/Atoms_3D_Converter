@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseShape } from '../web/engine/shape.js';
-import { MACHINE, PLANE, DOTS, fillFor } from '../web/engine/auto.js';
+import { MACHINE, SAFE, SPOT, LONG, PLANE, DOTS, STEPS, STRENGTH, fillFor, white, wishOf } from '../web/engine/auto.js';
+import { checkDots } from '../web/engine/dots.js';
 import { shown, density, toneUniforms, hiddenDots } from '../web/engine/tone.js';
 import { addMarks } from '../web/engine/marks.js';
 import { machineDots, plyFile, xyzFile, dxfFile, stlFile, FILES } from '../web/engine/files.js';
@@ -53,13 +54,30 @@ test('a standing crystal is turned, not mirrored', () => {
   assert.deepEqual([...s.xyz], [1, -3, 2]);                   // right stays right, up is up, the front looks at the operator
   assert.deepEqual(s.block, [50, 40, 80]);
 });
-test('the test crystal: six patches, widest first, all inside the glass', () => {
+test('the test crystal: six safe grey steps, then six patches, widest first, all inside the glass', () => {
   for (const type of ['green', 'uv']) {
-    const t = testBlock({ ...MACHINE, type });
+    const m = { ...MACHINE, type, ...SAFE[type] }, t = testBlock(m), grey = t.steps.reduce((n, s) => n + s.dots, 0);
     assert.deepEqual(t.patches.map((p) => p.gap), GAPS[type]);
-    assert.ok(t.xyz[0] > 20, 'starts at the widest patch, on the right');
+    assert.ok(t.xyz.subarray(0, grey * 3).every((v, i) => i % 3 !== 1 || v > 8), 'the grey steps come first, above the patches');
+    assert.ok(t.xyz[grey * 3] > 20 && t.xyz[grey * 3 + 1] < 4, 'then the widest patch, on the right');
     for (let i = 0; i < t.xyz.length; i++) assert.ok(Math.abs(t.xyz[i]) <= t.block[i % 3] / 2 - 4);
+    const check = checkDots(t.xyz.slice(0, grey * 3), { gapXY: m.limitXY, gapZ: m.limitZ, beam: 'z', block: t.block });
+    assert.ok(check.tooClose === 0 && check.count === grey, `${check.tooClose} pairs of the grey steps are too close`);
+    t.steps.forEach((s, k) => assert.ok(s.share === STEPS[k] && Math.abs(s.front / t.steps[5].front / STEPS[k] - 1) < 0.02, 'each step has its share of the dots'));
+    assert.ok(Math.abs(t.steps[5].front / ((0.56 * 2) / (1.02 * m.limitXY) ** 2) - 1) < 0.05, 'the page draws the full step with this many dots');
   }
+});
+test('dot strength changes the picture on the page, never the dots', () => {
+  const set = { size: 40, depth: 0.4, width: 1, deep: 1, turn: 0, layers: null, dots: DOTS.start };
+  assert.equal(wishOf(set, 'relief', { ...MACHINE, strength: STRENGTH.most }), wishOf(set, 'relief', MACHINE));
+  for (const type of ['green', 'uv']) {
+    const at = (n, strength = 1) => white(n, { type, strength });
+    assert.ok(at(0) === 0 && at(100) < at(400) && at(400) < 4 * at(100) && at(1e6) <= 1);
+    assert.ok(at(200, 2) === at(400) && at(200, STRENGTH.least) < at(200));
+    assert.ok(LONG[type] > 3 * SPOT[type], 'a crack is long along the beam');
+  }
+  // the photographed crystal (docs/RESEARCH.md, "Screen and print"): 335 and 1256 dots per mm2 against 163, seen from the side, each hiding 0.0022 to 0.0035 mm2
+  assert.ok(white(300, { type: 'uv', strength: 1 }) > 0.4 && white(300, { type: 'uv', strength: 1 }) < 0.65);
 });
 test('fading the back of a full 3D shape thins only what the front hides', () => {
   const { dots, plan } = make(ball(), { size: 25 }), side = (pick, s) => pick.filter((i) => dots.xyz[i * 3 + 2] * s > 3).length;
@@ -70,7 +88,7 @@ test('fading the back of a full 3D shape thins only what the front hides', () =>
   assert.ok(side(faded, -1) < 0.25 * side(all, -1), `${side(faded, -1)} of ${side(all, -1)} left`);
 });
 test('density stays between 0 and about 1 for any setting', () => {
-  for (const brightness of [-1, 0, 1]) for (const contrast of [-2, 0, 3]) for (const sculpt of [0, 1, 2]) for (const dots of [0, 0.5, DOTS.most]) for (const more of [-1, 0, 1]) {
+  for (const brightness of [-1, 0, 1]) for (const contrast of [-2, 0, 5]) for (const sculpt of [0, 1, 2]) for (const dots of [0, 0.5, DOTS.most]) for (const more of [-1, 0, 1]) {
     const u = toneUniforms({ brightness, contrast, sculpt, light: [2, -2], fill: fillFor(dots), dark: more, bright: more, detail: 1 + more, sharp: 2, texture: 2 * Math.abs(more), folds: 2 * Math.abs(more), level: 1 + more / 2 });
     for (const lum of [0, 0.5, 1]) for (const mark of [-1, 0, 1]) { const d = density(lum, 0, 0, 1, u, 0, mark, mark, mark); assert.ok(d >= 0 && d <= 1.0001, String(d)); }
   }
@@ -83,6 +101,7 @@ test('contrast and light and shadow keep working all along their range', () => {
   for (const [a, b] of [[-2, -1], [-1, 0], [0, 1], [1, 2]]) assert.ok(flat(b) > flat(a) && flat(a) > 0, `${a}: ${flat(a)}, ${b}: ${flat(b)}`);
   const soft = (contrast) => at(0.46, 0, { sculpt: 0, contrast }) - at(0.38, 0, { sculpt: 0, contrast });      // two tones close together: a faint contour
   assert.ok(soft(3) > 1.25 * soft(2) && soft(2.5) > soft(2));
+  assert.ok(soft(4) > 1.1 * soft(3) && soft(5) > 1.05 * soft(4), `${soft(3)} ${soft(4)} ${soft(5)}`);
 });
 test('dark parts: more dots there, hardly any change in light parts', () => {
   const at = (lum, dark) => density(lum, 0, 0, 1, toneUniforms({ brightness: 0, contrast: 0, sculpt: 0, light: [0, 0], dark }));

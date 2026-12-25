@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { MACHINE } from '../web/engine/auto.js';
 import { checkDots } from '../web/engine/dots.js';
 import { shown } from '../web/engine/tone.js';
-import { nearSide, reach, finish, touched, draw, undo, untouched, distanceAt } from '../web/engine/edit.js';
+import { nearSide, reach, finish, draw, undo, untouched } from '../web/engine/edit.js';
 import { bump, ball, make, limits, tone } from './shapes.mjs';
 
 const front = (far = 200) => ({ eye: [0, 0, far], right: [1, 0, 0], up: [0, 1, 0], fwd: [0, 0, -1] });

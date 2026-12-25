@@ -193,8 +193,6 @@ input[type=range]:active::-webkit-slider-thumb, input[type=range]:hover::-webkit
 #advanced[open] summary { border-bottom: 1px solid var(--line); }
 #advanced > div { padding: 12px 13px; }
 #advanced .check { margin-bottom: 4px; color: var(--ink); }
-#n-hold { margin-bottom: 12px; font-size: 12.5px; line-height: 1.35; }
-#n-hold.warn { color: var(--red); }
 #b-reset { position: sticky; bottom: 0; z-index: 1; width: 100%; padding: 6px 10px; box-shadow: 0 0 0 5px var(--room); }      /* always in sight, however long the panel */
 #b-reset:disabled { opacity: 1; color: #5d6d69; border-color: #1b2422; cursor: default; }
 

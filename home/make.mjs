@@ -1,7 +1,7 @@
 // Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 // Makes the finished crystals of the home page: node home/make.mjs NAME SHAPE.bin '{"depth":0.33,"brightness":0.04}' [SIZE ...]
 // It uses the app's own engine, checks every dot, and writes home/crystals/NAME-SIZE.bin.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { parseShape, placeShape } from '../web/engine/shape.js';
 import { planDots, fillFor, DOTS, MACHINE } from '../web/engine/auto.js';

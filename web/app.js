@@ -1176,35 +1176,35 @@ for (const id of ['m-hold', 'm-xy', 'm-z', 'm-wall']) $(id).addEventListener('ch
   showMachine();
   noteMachine(asked.limitXY < m.limitXY || asked.limitZ < m.limitZ || asked.wall < m.wall ? 'Raised to the safe limit.' : asked.wall > m.wall ? `At most ${mm(m.wall)} mm in this crystal, so that something still fits.` : '');
 });
-// Its window leaves the page in use, so that the crystal shows every change. It is moved by its top bar and remembers its place; on a phone it is a sheet below the crystal (style.css).
+// Its window leaves the page in use, so that the crystal shows every change. It opens under its button, near the pointer, and is moved by its top bar; on a phone it is a sheet below the crystal (style.css).
 const win = $('d-machine'), grip = $('m-grab'), EDGE = 8;
-let winAt = stored('machineAt', null), pulls = null;
-if (!winAt?.every?.(Number.isFinite)) winAt = [12, 62];       // over the left column: the crystal stays free
-function putWindow([x, y] = winAt) {
+let winAt = null, pulls = null;                               // null: not moved since it was opened
+const underButton = () => { const r = $('b-machine').getBoundingClientRect(); return [r.right - win.offsetWidth, r.bottom + EDGE]; };
+function putWindow([x, y] = winAt ?? underButton()) {
   const at = [Math.max(EDGE, Math.min(x, innerWidth - win.offsetWidth - EDGE)), Math.max(EDGE, Math.min(y, innerHeight - win.offsetHeight - EDGE))];
   win.style.setProperty('--x', `${at[0]}px`); win.style.setProperty('--y', `${at[1]}px`);
   return at;
 }
-const keepWindow = (at) => { winAt = putWindow(at); store('machineAt', winAt); };
+const moveWindow = (at) => { winAt = putWindow(at); };
 grip.addEventListener('pointerdown', (e) => {
   if (e.button || phone.matches || e.target.closest('button')) return;
   const r = win.getBoundingClientRect();
   pulls = [e.clientX - r.left, e.clientY - r.top];
   grip.setPointerCapture(e.pointerId);
 });
-grip.addEventListener('pointermove', (e) => { if (pulls) keepWindow([e.clientX - pulls[0], e.clientY - pulls[1]]); });
+grip.addEventListener('pointermove', (e) => { if (pulls) moveWindow([e.clientX - pulls[0], e.clientY - pulls[1]]); });
 grip.addEventListener('lostpointercapture', () => { pulls = null; });
 grip.addEventListener('keydown', (e) => {
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], r = win.getBoundingClientRect(), by = e.shiftKey ? 60 : 12;
   if (!d || e.target !== grip || phone.matches) return;
   e.preventDefault();
-  keepWindow([r.left + d[0] * by, r.top + d[1] * by]);
+  moveWindow([r.left + d[0] * by, r.top + d[1] * by]);
 });
 addEventListener('resize', () => { if (win.open) putWindow(); });
-$('m-about').addEventListener('toggle', () => { if (win.open) putWindow(); });
+$('m-about').addEventListener('toggle', () => { if (win.open) putWindow(); if ($('m-about').open) $('m-test').scrollIntoView({ block: 'nearest' }); });
 win.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); win.close(); } });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && win.open && !e.defaultPrevented && !document.querySelector('dialog:modal')) win.close(); });      // after the brush and the box, which take Escape first
-$('b-machine').addEventListener('click', () => { if (win.open) { win.close(); return; } win.show(); showMachine(); });
+$('b-machine').addEventListener('click', () => { if (win.open) { win.close(); return; } winAt = null; win.show(); showMachine(); });
 $('m-test').addEventListener('click', async () => { const r = await engine('test', { machine: state.machine }); download(r.blob, 'test-crystal-80x50x50.ply'); });
 
 // ------------------------------------------------------------------------------------------------ start

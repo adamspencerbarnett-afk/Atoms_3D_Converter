@@ -253,7 +253,7 @@ dialog ol { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; }
 @keyframes wait { 50% { opacity: .45; } }
 .x { float: right; border: 0; background: none; font-size: 24px; line-height: 1; padding: 2px 6px; }
 /* The Machine window: not modal, so the crystal stays bright and in use beside it. Its place comes from app.js */
-#d-machine { position: fixed; inset: var(--y, 62px) auto auto var(--x, 12px); z-index: 7; width: 312px; max-height: calc(100vh - 16px); margin: 0; padding: 0; border-color: #34423f; box-shadow: 0 10px 40px #000c; }
+#d-machine { position: fixed; inset: var(--y, 62px) auto auto var(--x, 0); z-index: 7; width: 312px; max-height: calc(100vh - 70px); margin: 0; padding: 0; border-color: #34423f; box-shadow: 0 10px 40px #000c; }
 #d-machine[open] { display: flex; flex-direction: column; }
 #m-grab { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); background: #131a19; cursor: grab; touch-action: none; user-select: none; }
 #m-grab:active { cursor: grabbing; }
@@ -271,7 +271,7 @@ dialog ol { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 8px; }
 #f-strength, #m-about { padding-top: 8px; border-top: 1px solid var(--line); }
 #m-about summary { margin: 0; font-weight: 600; color: var(--ink); }
 #m-about[open] summary { margin-bottom: 7px; }
-#m-test { width: 100%; }
+#m-test { width: 100%; scroll-margin-bottom: 14px; }
 .grid { display: grid; grid-template-columns: 1fr 124px; gap: 6px 10px; align-items: center; margin-bottom: 10px; }
 .grid select, .grid input { width: 100%; padding: 5px 8px; }
 .grid + .check { margin-top: 2px; }

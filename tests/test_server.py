@@ -183,7 +183,7 @@ def test_one_or_two_subjects_are_not_a_sheet():
 
 def test_started_twice_opens_the_running_page(app, monkeypatch, capsys):
     opened, port = [], app.port
-    monkeypatch.setattr(server.webbrowser, "open", opened.append)
+    monkeypatch.setattr(server, "show", opened.append)
     monkeypatch.setattr(server.sys, "argv", ["atoms", "--port", str(port)])
     server.main()
     assert opened == [f"http://127.0.0.1:{port}"] and "already running" in capsys.readouterr().out
@@ -195,6 +195,18 @@ def test_started_twice_opens_the_running_page(app, monkeypatch, capsys):
     other.shutdown()
     other.server_close()
     assert len(opened) == 1
+
+
+def test_the_browsers_own_messages_stay_out_of_the_window(tmp_path, monkeypatch, capfd):
+    seen, noisy = tmp_path / "seen", tmp_path / "browser.sh"
+    noisy.write_text(f'#!/bin/sh\necho noise\necho noise >&2\necho "$1" > "{seen}.part"\nmv "{seen}.part" "{seen}"\n')
+    noisy.chmod(0o755)
+    monkeypatch.setenv("BROWSER", str(noisy))
+    server.show("http://127.0.0.1:1/")
+    end = time.time() + 10
+    while not seen.exists() and time.time() < end:
+        time.sleep(0.05)
+    assert seen.read_text() == "http://127.0.0.1:1/\n" and capfd.readouterr() == ("", "")
 
 
 def test_a_second_copy_leaves_the_first_ones_pictures(app, tmp_path):

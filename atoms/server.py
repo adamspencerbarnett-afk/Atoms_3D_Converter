@@ -13,11 +13,11 @@ import re
 import secrets
 import shutil
 import signal
+import subprocess
 import sys
 import threading
 import time
 import urllib.request
-import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -359,6 +359,11 @@ def running(url: str) -> bool:
         return False
 
 
+def show(url: str) -> None:
+    """Opens the page. What the browser prints while it starts is not about this app, so it stays out of this window."""
+    subprocess.Popen([sys.executable, "-m", "webbrowser", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Atoms 3d Converter: a picture to laser dots for crystal")
     ap.add_argument("--port", type=int, default=8353)
@@ -379,7 +384,7 @@ def main() -> None:
             sys.exit(f"Another program uses port {a.port}. Choose another with --port.")
         print(f"Atoms 3d Converter is already running: {url}", flush=True)      # started twice: show the open one
         if not a.no_browser:
-            webbrowser.open(url)
+            show(url)
         return
     server.daemon_threads = True
     WORK.mkdir(parents=True, exist_ok=True)
@@ -388,7 +393,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{server.server_address[1]}"
     print(f"Atoms 3d Converter: {url}   (it stops when you close its last tab, or this window)", flush=True)
     if not a.no_browser:
-        webbrowser.open(url)
+        show(url)
     def leave(*_):                          # a closed terminal or a shutdown: tidy up like Ctrl+C
         raise KeyboardInterrupt
     for name in ("SIGTERM", "SIGHUP"):

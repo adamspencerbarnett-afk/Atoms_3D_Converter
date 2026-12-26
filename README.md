@@ -106,6 +106,14 @@ cd Atoms_3D_Converter
 The same page also works as a plain website, for example on GitHub Pages. Anyone can turn, light and resize the examples there, and
 save their files and the test crystal.
 
+The home page has two shelves of models. **View object** opens one in the converter, **Download** gives its file (`.atoms`).
+- **Free models** are files in `models/`, the same for everyone and free for any use ([CC0](models/README.md)).
+- **My models** are what a visitor saves in the converter. They stay in that visitor's browser and are never sent to the website, so they take no
+  space on it. Clearing the browser's data deletes them, and each browser and each address has its own: **Save**, **A file** keeps a copy anywhere.
+
+**To change the free models of your own copy:** run `touch ~/.atoms3d/owner` once. The app's **Save** then also offers **Home page**, and each free model
+gets a button that takes it off. Commit and push the folder `models/` to publish. The picture a model was made from stays out unless you tick it.
+
 **Upload image** on the website works together with the app **on your own computer**: the picture models are too large for a web page.
 Start the app, then choose a picture on the website. It finds the app by itself, for photo relief and full 3D. The picture goes to
 your own computer only, not to the website. Your browser may ask whether the site may reach apps on your device: allow it. Use
@@ -122,7 +130,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 Open http://127.0.0.1:8000 for the home page or http://127.0.0.1:8000/web/ for the converter. Press Ctrl+C to stop. Opening `index.html`
 with a double-click does not work: browsers block a page's scripts when it is opened as a file.
 
-**On any other web host:** upload `index.html`, `home/` and `web/`. There is nothing to build.
+**On any other web host:** upload `index.html`, `home/`, `models/` and `web/`. There is nothing to build.
 
 **With everything, on your own computer:** serve the folder under the name `atoms-3d-converter.localhost`, on any port, and run `./setup.sh --autostart` once. The page there can do all the app can,
 full 3D and AI Chat included.
@@ -148,7 +156,8 @@ real machine by the developer yet. Reports are welcome in the [issues](https://g
 | `web/engine/` | the dot engine: spacing, light, checks, files. No outside code |
 | `web/` | the app's page and the crystal view |
 | `atoms/` | the local server and the picture models (Python) |
-| `index.html`, `home/` | the home page |
+| `index.html`, `home/` | the home page; the app shows it too, at http://127.0.0.1:8353/home |
+| `models/` | the free models |
 | `tests/` | `node --test tests/*.test.mjs` and `.venv/bin/python -m pytest -q tests` |
 
 More: [the design](docs/PLAN.md), [AI Chat and its tools](docs/AI.md) and [the research behind it](docs/RESEARCH.md).

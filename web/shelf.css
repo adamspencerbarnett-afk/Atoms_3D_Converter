@@ -1,0 +1,21 @@
+/* Atoms 3d Converter | Developer: Adam S. Barnett | MIT License */
+/* The cards of My models and Free models, in the work area and on the home page. */
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+#d-load .shelf { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.shelf:empty { display: none; }
+.model { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #0a0f0e; transition: border-color .15s; }
+.model:hover, .model:focus-within { border-color: #4b5e59; }
+.model .look { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: #060808; cursor: pointer; overflow: hidden; }
+.model .look img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; transition: transform .35s; }
+.model .look:hover img { transform: scale(1.04); }
+.model h3, .model > input { margin: 10px 12px 0; font-size: 16.5px; line-height: 1.3; font-weight: 600; font-stretch: 100%; }
+.model h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model > input { margin: 7px 8px 0; padding: 2px 3px; border: 1px solid var(--laser); border-radius: 3px; background: var(--field); color: var(--ink); font-family: inherit; }
+.model > small { margin: 1px 12px 0; font-size: 13px; color: var(--soft); }
+.model .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: auto 0 0; padding: 10px 12px 12px; }
+.model .acts > * { padding: 3px 0; border: 0; background: none; color: var(--soft); font-size: 13.5px; line-height: 1.4; text-decoration: none; cursor: pointer; }
+.model .acts > *:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.model .acts > .view { flex: 1 0 100%; padding: 7px 12px; border-radius: 4px; background: var(--go); color: #f1fbf3; font-size: 15px; font-weight: 600; text-align: center; }
+.model .acts > .view:hover { background: var(--go-on); color: #fff; text-decoration: none; }
+.model .acts > .sure { color: #ff8475; }
+@media (max-width: 560px) { .shelf, #d-load .shelf { grid-template-columns: 1fr 1fr; gap: 10px; } .model .acts, .model h3, .model > small { padding-left: 10px; padding-right: 10px; margin-left: 0; margin-right: 0; } }

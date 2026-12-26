@@ -1,0 +1,8 @@
+[
+{"id": "knight", "name": "Knight", "kind": "solid", "block": [50, 50, 50], "objects": 1, "size": 7232106, "v": "ce092c68"},
+{"id": "robot", "name": "Robot", "kind": "solid", "block": [50, 50, 50], "objects": 1, "size": 7158762, "v": "5caf48ff"},
+{"id": "portrait", "name": "Portrait", "kind": "relief", "block": [50, 50, 50], "objects": 1, "size": 1444220, "v": "ef4c8167"},
+{"id": "cat", "name": "Cat", "kind": "relief", "block": [50, 50, 50], "objects": 1, "size": 1759971, "v": "e279ef99"},
+{"id": "fantasy-portrait", "name": "Fantasy portrait", "kind": "relief", "block": [50, 50, 50], "objects": 1, "size": 1450588, "v": "496d38f4"},
+{"id": "soldier", "name": "Soldier", "kind": "relief", "block": [50, 50, 50], "objects": 1, "size": 1524472, "v": "81564357"}
+]

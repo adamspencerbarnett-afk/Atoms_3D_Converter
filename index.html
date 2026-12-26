@@ -11,6 +11,7 @@
 <meta property="og:description" content="A picture in, a checked file of laser dots out, for engraving inside crystal.">
 <meta property="og:image" content="https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/home/portrait-crystal.jpg">
 <link rel="icon" href="web/icon.svg">
+<link rel="stylesheet" href="web/shelf.css">
 <link rel="stylesheet" href="home/home.css">
 </head>
 <body>
@@ -18,7 +19,7 @@
 <!-- Top bar -->
 <header>
   <a class="name" href="#top"><img src="web/icon.svg" alt="">Atoms 3d Converter</a>
-  <nav><a href="#prompts">Prompts</a><a href="#laser">On your laser</a><a href="#get">Get the app</a><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter">GitHub</a></nav>
+  <nav><a href="#models">Models</a><a href="#prompts">Prompts</a><a href="#laser">On your laser</a><a href="#get">Get the app</a><a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter">GitHub</a></nav>
 </header>
 
 <!-- The example pictures and their crystals, made beforehand with the app: nothing is converted here -->
@@ -48,6 +49,19 @@
     <div class="light" id="light" role="group" aria-labelledby="l-light"></div>
     <dl><div><dt>Closest dots</dt><dd id="gap">–</dd></div><div><dt>Laser dots</dt><dd id="count">–</dd></div><div><dt>Check</dt><dd id="check">–</dd></div></dl>
   </div>
+</section>
+
+<!-- Models to take, the same for everyone, and the visitor's own, which stay in their browser -->
+<section id="models">
+  <h2>Free models</h2>
+  <p>View one and it opens in the work area, where you set your crystal and your laser and save the engrave file. Free for any use, also commercial, no credit needed (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>).</p>
+  <div class="shelf" id="free"></div>
+  <p class="note" id="free-none" hidden></p>
+  <h2 id="mine">My models</h2>
+  <p>What you save in the work area. It stays in this browser on this computer: nobody else sees it, and it is not sent to this website. Clearing the browser's data deletes it, so download what you want to keep.</p>
+  <div class="shelf" id="own"></div>
+  <p class="note" id="own-none" hidden></p>
+  <div class="from"><input id="load" type="file" accept=".atoms"><label for="load">Open a model file</label></div>
 </section>
 
 <!-- The kinds of shape -->

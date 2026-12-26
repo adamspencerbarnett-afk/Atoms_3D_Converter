@@ -1,6 +1,8 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 """The server, the picture code and the full 3D plumbing, without a graphics card.
 Run: .venv/bin/python -m pytest -q tests"""
+import base64
+import gzip
 import http.client
 import io
 import json
@@ -17,7 +19,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from atoms import pictures, server, solid, views
+from atoms import pictures, server, shelf, solid, views
 
 
 @pytest.fixture()
@@ -57,6 +59,47 @@ def test_page_and_engine_are_served_with_a_policy(app):
 @pytest.mark.parametrize("path", ["/../atoms/server.py", "/%2e%2e/atoms/server.py", "/..%2f..%2f..%2fetc/passwd", "//etc/passwd", "/nothing"])
 def test_nothing_outside_the_web_folder(app, path):
     assert app("GET", path)[0] == 404
+
+
+def test_the_home_page_is_beside_the_converter(app):
+    assert b'id="models"' in app("GET", "/home")[1]
+    for path, kind in {"/home/home.js": "text/javascript", "/web/shelf.css": "text/css", "/home/robot-turning.webp": "image/webp"}.items():
+        code, _, r = app("GET", path)
+        assert code == 200 and r.getheader("Content-Type").startswith(kind)
+    code, _, r = app("GET", "/web/")                        # the way to the converter leads to its own address
+    assert code == 302 and r.getheader("Location") == "/"
+    for path in ("/home/", "/home/../atoms/server.py", "/models/../LICENSE", "/web/../index.html", "/models/..%2fREADME.md"):
+        assert app("GET", path)[0] == 404
+
+
+def model(name="Lion", **more):
+    file = gzip.compress(b"ATP1" + bytes(40))
+    return json.dumps({"name": name, "kind": "solid", "block": [50, 80.5, 50], "objects": 1, "picture": base64.b64encode(png()).decode(), "file": base64.b64encode(file).decode(), **more})
+
+
+def test_only_the_owner_changes_the_free_models(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(shelf, "MODELS", tmp_path / "models")
+    add, remove, there = "/api/models/add", "/api/models/remove", lambda: [m["name"] for m in shelf.listed()]
+    assert app("POST", add, model())[0] == 403 and json.loads(app("GET", "/api/status")[1])["owner"] is False
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home/owner").touch()
+    assert json.loads(app("GET", "/api/status")[1])["owner"] is True
+    website = next(iter(server.SITES))
+    assert app("POST", add, model(), Origin=website)[0] == 403                                   # never from the public website
+    assert json.loads(app("GET", "/api/status", Origin=website)[1])["owner"] is False
+    assert app("POST", add, model(), Origin="http://atoms-3d-converter.localhost:8400")[0] == 200     # its copy on this computer may
+    assert app("POST", add, model("../../Löwe <b>"))[0] == 200 and there() == ["Lion", "../../Löwe <b>"]
+    assert sorted(f.name for f in (tmp_path / "models").iterdir()) == ["index.json", "lion.atoms", "lion.webp", "lowe-b.atoms", "lowe-b.webp"]
+    assert app("GET", "/models/lion.webp")[2].getheader("Content-Type") == "image/webp"
+    old = shelf.listed()[0]
+    assert app("POST", add, model("LION", file=base64.b64encode(gzip.compress(b"ATP1new")).decode()))[0] == 200      # the same name: replaced, in its place
+    assert there() == ["LION", "../../Löwe <b>"] and shelf.listed()[0]["id"] == "lion" and shelf.listed()[0]["v"] != old["v"]
+    for bad in ({"name": " "}, {"file": base64.b64encode(b"not a model").decode()}, {"file": "%"}, {"picture": base64.b64encode(b"x").decode()}, {"block": [1, 2]}, {"objects": "1"}):
+        assert app("POST", add, model(**{"name": "Bad", **bad}))[0] == 422
+    for no in ("../home/owner", "index", None, ["lion"]):
+        assert app("POST", remove, json.dumps({"id": no}))[0] == 422
+    assert app("POST", remove, json.dumps({"id": "lion"}))[0] == 200 and there() == ["../../Löwe <b>"]
+    assert not (tmp_path / "models/lion.atoms").exists() and len(list((tmp_path / "home/removed-models").rglob("lion.*"))) == 2      # kept aside
 
 
 def test_other_websites_are_refused(app):

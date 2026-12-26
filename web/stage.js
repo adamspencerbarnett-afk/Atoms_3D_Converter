@@ -349,6 +349,31 @@ export class Stage {
     this.drawn?.();
   }
 
+  /** The whole crystal seen from the front, as a small square picture (Blob), for the list of models; id: with only this object in it. What is on the page stays as it is. */
+  async snap(side = 480, id) {
+    const c = this.camera, at = this.controls.target, was = { from: c.position.clone(), at: at.clone(), homing: this.homing, room: this.room.visible, sheet: this.sheet.material.opacity };
+    if (this.size.some((v, i) => v !== this.goal[i])) this.setBlock(this.goal, true);
+    this.view(-0.26, 0.09);
+    c.updateMatrixWorld();
+    this.room.visible = false; this.sheet.material.opacity = 0;
+    const off = [];
+    if (id !== undefined) for (const [k, o] of this.clouds) if (k !== id) o.each((p) => { if (p.visible) { p.visible = false; off.push(p); } });
+    this.look();
+    this.composer.render();
+    for (const p of off) p.visible = true;
+    const [w, h, d] = this.size, x = [], y = [];
+    for (const i of [-1, 1]) for (const j of [-h / 2 - 5, h / 2]) for (const k of [-1, 1]) { const p = this.screen([(i * (w + 6)) / 2, j, (k * (d + 6)) / 2]); x.push(p[0]); y.push(p[1]); }
+    const [l, r, t, b] = [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)], wide = Math.max(r - l, b - t) * 1.05, ratio = this.canvas.width / this.view2.w;
+    const out = document.createElement('canvas'), g = out.getContext('2d');
+    out.width = out.height = side;
+    g.fillStyle = '#060808'; g.fillRect(0, 0, side, side);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(this.canvas, ((l + r - wide) / 2) * ratio, ((t + b - wide) / 2) * ratio, wide * ratio, wide * ratio, 0, 0, side, side);      // in the same moment as it was drawn, or the canvas is empty
+    c.position.copy(was.from); at.copy(was.at); this.homing = was.homing; this.room.visible = was.room; this.sheet.material.opacity = was.sheet;
+    this.controls.update();
+    return new Promise((yes) => out.toBlob(yes, 'image/webp', 0.86));
+  }
+
   /** What the camera looks at stays inside the crystal; `home` brings it back to the middle. */
   hold(dt) {
     const at = this.controls.target, was = at.clone(), [w, h, d] = this.size;

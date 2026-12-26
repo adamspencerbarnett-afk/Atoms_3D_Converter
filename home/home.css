@@ -67,6 +67,15 @@ dl { grid-column: 1 / -1; display: flex; gap: 34px; margin: 0; }
 dt { font-size: 13px; color: var(--soft); }
 dd { margin: 0; font-variant-numeric: tabular-nums; }
 
+/* Free models and My models: the cards are in web/shelf.css */
+#models .shelf { margin: 26px 0 0; }
+#models #mine { margin-top: clamp(48px, 6vw, 80px); scroll-margin-top: 80px; }
+.from { position: relative; margin-top: 24px; }
+.from input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.from label { display: inline-block; font-size: 15px; background: var(--field); border: 1px solid var(--line); border-radius: 4px; padding: 7px 14px; cursor: pointer; }
+.from label:hover { border-color: #4b5e59; }
+.from input:focus-visible + label { outline: 2px solid var(--laser); outline-offset: 3px; }
+
 /* The sections below */
 main > section:not(#hero) { padding: clamp(56px, 8vw, 110px) clamp(20px, 5vw, 80px) 0; max-width: 1240px; margin: 0 auto; }
 .way { display: grid; grid-template-columns: 1.5fr 1fr; gap: clamp(20px, 4vw, 56px); align-items: center; margin-top: 34px; }

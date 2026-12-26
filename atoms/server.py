@@ -28,9 +28,10 @@ from urllib.parse import unquote, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import chat, models, pictures, solid, views
+from . import chat, models, pictures, shelf, solid, views
 
-WEB = Path(__file__).resolve().parent.parent / "web"
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
 WORK = solid.HOME / "work"
 KEEP = 20                                   # pictures kept while the app runs; none are kept after it stops
 MAX_PICTURE, MAX_LOOK, MAX_JSON = 60_000_000, 4_000_000, 100_000
@@ -208,6 +209,10 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin") or ""
         return origin if origin in SITES or LOCAL.fullmatch(origin) else ""
 
+    def here(self) -> bool:
+        """Is it a page from this computer, not the public website?"""
+        return not self.site() or bool(LOCAL.fullmatch(self.site()))
+
     def ours(self) -> set[str]:
         port = self.server.server_address[1]
         return {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -220,8 +225,8 @@ class Handler(BaseHTTPRequestHandler):
             if not post or self.headers.get("Origin") or not chat.now or not secrets.compare_digest(self.path[5:].encode(), chat.now.secret.encode()):
                 raise Refused(403, "Only the AI that this app started can do this.")
             return
-        if self.path.startswith("/api/chat") and self.site() and not LOCAL.fullmatch(self.site()):
-            raise Refused(403, "AI Chat works on this computer's own page only.")
+        if self.path.startswith(("/api/chat", "/api/models")) and not self.here():
+            raise Refused(403, "This works on this computer's own page only.")
         marked = self.headers.get("X-Atoms") == "1" or self.path == "/api/bye"      # a closing tab cannot send the mark
         if post and (not (self.site() or self.headers.get("Origin") in {"http://" + h for h in ours}) or not marked):
             raise Refused(403, "Only the app's own page can do this.")
@@ -261,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
             (self.post if post else self.get)(path)
         except Refused as e:
             self.send({"error": str(e)}, code=e.code)
-        except pictures.PictureError as e:
+        except (pictures.PictureError, shelf.ShelfError) as e:
             self.send({"error": str(e)}, code=422)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
@@ -311,11 +316,29 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             tabs.go(AWAY if self.site() else LOST)
 
+    def go(self, to: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def file(self, path: str) -> Path:
+        """The converter is at the root. The home page is at /home, with the website's folders beside it: home/, models/ and web/."""
+        if path == "/home":
+            return ROOT / "index.html"
+        first, _, rest = path.lstrip("/").partition("/")
+        folder = {"web": WEB, "home": ROOT / "home", "models": shelf.MODELS}.get(first) if rest else None
+        folder, rest = (folder, rest) if folder else (WEB, "index.html" if path == "/" else path.lstrip("/"))
+        f = (folder / rest).resolve()
+        if not f.is_relative_to(folder) or not f.is_file():
+            raise Refused(404, "Not found.")
+        return f
+
     def get(self, path: str) -> None:
         if path == "/api/tab":
             return self.hold()
         if path == "/api/status":
-            return self.send({"solid": solid.ready(), "views": solid.ready_views(), "chat": (chat.connected() or {}).get("name", "")})
+            return self.send({"solid": solid.ready(), "views": solid.ready_views(), "chat": (chat.connected() or {}).get("name", ""), "owner": self.here() and shelf.owner()})
         if m := re.fullmatch(r"/api/chat/([0-9a-f]{16})/(\d{1,5})", path):    # what the AI did since event n
             return self.send({"events": self.talk(m[1]).after(int(m[2]))})
         if m := re.fullmatch(r"/api/job/([0-9a-f]{16})", path):
@@ -330,10 +353,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(f.read_bytes(), "application/octet-stream")
         if m := re.fullmatch(r"/api/view/([0-9a-f]{16})/(\d)", path):
             return self.send(views.small(WORK / self.picture_id(m[1]), int(m[2])), "image/jpeg")
-        f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
-        if not f.is_relative_to(WEB) or not f.is_file():
-            raise Refused(404, "Not found.")
-        kind = {".js": "text/javascript", ".woff2": "font/woff2"}.get(f.suffix) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        if path in ("/web/", "/web/index.html"):                             # the home page's way to the converter, which has its own address here
+            return self.go("/")
+        f = self.file(path)
+        kind = {".js": "text/javascript", ".woff2": "font/woff2", ".webp": "image/webp"}.get(f.suffix) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         self.send(f.read_bytes(), kind + ("; charset=utf-8" if kind.startswith("text/") else ""), keep="vendor" in f.parts)
 
     def post(self, path: str) -> None:
@@ -357,6 +380,10 @@ class Handler(BaseHTTPRequestHandler):
             keep, then = d.get("keep"), d.get("then")
             return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)), keep if isinstance(keep, list) else (),
                                                then if then in ("solid", "views") else None)})
+        if path in ("/api/models/add", "/api/models/remove"):                # the free models of the home page
+            if not shelf.owner():
+                raise Refused(403, "Only the owner of the website can change its free models.")
+            return self.send(shelf.add(self.json_body(shelf.MAX_BODY)) if path.endswith("add") else shelf.remove(self.json_body().get("id")))
         if path.startswith("/mcp/"):
             r = chat.now.mcp(self.json_body())
             return self.send(r) if r else self.send(b"", code=202)

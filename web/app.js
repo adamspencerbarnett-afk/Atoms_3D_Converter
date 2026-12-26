@@ -12,6 +12,8 @@ import { pack, unpack } from './project.js';
 import { PROMPTS, USES, WAYS } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
 import { take } from './handoff.js';
+import { holdOn as line } from './line.js';
+import { mine, keep as shelve, fileOf, free, freeFile, fetchFree, publish, own, card as modelCard, plainName, toFile, download, picks } from './shelf.js';
 import { chat } from './chat.js';
 import { LOOK as FINE, entry } from './engine/detail.js';
 import { carried } from './engine/edit.js';
@@ -20,19 +22,9 @@ import { carried } from './engine/edit.js';
 // HERE: the page comes from this computer, from the app or as a copy of the website, so all of it works.
 const SITE = location.pathname.includes('/web/'), APP = SITE ? 'http://127.0.0.1:8353' : '', HERE = !SITE || location.hostname === 'atoms-3d-converter.localhost';
 
-// The app stops when its last tab is gone. One tab at a time holds the line; when it closes, the next takes over.
-let held = false;
-function holdOn() {
-  if (held) return;
-  held = true;
-  const hold = () => new Promise(() => {
-    const line = new EventSource(APP + '/api/tab');
-    addEventListener('pagehide', () => { navigator.sendBeacon(APP + '/api/bye', 'bye'); line.close(); });
-  });
-  if (navigator.locks) navigator.locks.request('atoms-tab', hold); else hold();
-}
+const MODELS = SITE ? '../models/' : 'models/', HOME = SITE ? '../' : 'home';      // the free models and the home page, seen from here
+const holdOn = () => line(APP);
 if (!SITE) holdOn();
-
 
 const $ = (id) => document.getElementById(id);
 // `at`: its middle, mm from the middle of the crystal. `layers`: null = the usual skin for this kind of shape. `brightness` starts at what evens
@@ -702,7 +694,7 @@ for (const b of document.querySelectorAll('[data-upload]')) b.addEventListener('
 $('extra').addEventListener('change', (e) => { $('d-add').close(); open([...e.target.files], 'add', chosen, $('remover').checked); e.target.value = ''; });
 for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => copy($('ask-' + b.dataset.copy)));
 for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { $('d-add').close(); example(b.dataset.more, true); });
-$('more-load').addEventListener('click', () => { $('d-add').close(); if (!full()) pickFile('add'); });
+$('more-load').addEventListener('click', () => { $('d-add').close(); if (!full()) openShelves('add'); });
 $('more-copy').addEventListener('click', () => {
   $('d-add').close();
   if (!me.shape || state.objects.length >= MOST) return;
@@ -755,6 +747,7 @@ function enter(o, how) {
   if (first) {
     for (const v of state.objects) v.turn++;
     if (state.objects.length) { steps.length = undone.length = 0; now = null; }      // into a crystal that was emptied: Undo still knows what was there
+    title = ''; savedAs = '';
     state.objects = []; laidFor = null; layNo++; layDone = false; state.good = false;
     document.body.classList.remove('empty', 'busy');
     document.body.classList.add('ready');
@@ -999,7 +992,7 @@ async function example(name, more = false) {
   try {
     const [buffer, photo] = await Promise.all([loadShape(`example/${name}.bin`), fetch(`example/${name}.jpg`).then((r) => r.blob())]);
     o.photo = photo;
-    if (still(o, turn) && await shapeOf(o, buffer)) await arrive(o, true);
+    if (still(o, turn) && await shapeOf(o, buffer)) { await arrive(o, true); if (!more && state.objects.length === 1) savedAs = asWord(); }      // nothing of the user's own in it yet
   } catch (e) { stage.scan(false); toast(e.message); if (still(o, turn)) { o.building = false; busy(''); if (state.objects.length > 1) remove(o); } }
 }
 for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => example(b.dataset.example));
@@ -1066,13 +1059,6 @@ addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.re
 addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].slice(0, 1); if (f.length) { e.preventDefault(); given(f, e.target); } });
 
 // ------------------------------------------------------------------------------------------------ files
-function download(blob, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-}
 const HOW = {
   ply: 'In xTool Studio: Inner Engraving, import as a point cloud, choose Keep Size.',
   stl: 'Each dot is one tiny triangle. Import at scale 1.00, as dots, not as a model to fill. Enter the crystal size first.',
@@ -1113,14 +1099,24 @@ async function prepare() {
       'Do not scale or turn this file there. For another size, change it here and save again.',
       'These are true positions inside the glass: set the glass index (K9: about 1.5) once, in the laser software only.',
       'Clean the glass. Try low pulse energy on a spare piece first.'].filter(Boolean).join('\n');
-    engraving = { blob: r.blob, name: `${fileName()}-${list.length > 1 ? `${state.block.map(mm).join('x')}` : mm(list[0].set.size)}mm${risk ? '-past-safe-limits' : ''}.${format}` };
+    engraving = { blob: r.blob, end: `${risk ? '-past-safe-limits' : ''}.${format}` };
     $('s-save').disabled = false;
   } catch (e) { $('s-check').textContent = e.message; $('s-check').className = 'warn'; }
 }
-const fileName = () => ready().slice(0, 3).map((o) => o.name).join('-').replace(/[^\p{L}\p{N} ._-]+/gu, '').slice(0, 80) || 'crystal';
-$('b-save').addEventListener('click', () => { $('s-sheet').textContent = ''; $('d-save').showModal(); prepare(); });
+const fileName = () => title || plainName(ready().slice(0, 3).map((o) => o.name).join('-')) || 'crystal';
+$('b-save').addEventListener('click', () => {
+  const list = ready();
+  $('s-sheet').textContent = '';
+  $('s-name').value = plainName(`${fileName()}-${list.length > 1 ? state.block.map(mm).join('x') : mm(list[0].set.size)}mm`);
+  $('d-save').showModal();
+  prepare();
+});
 $('format').addEventListener('change', prepare);
-$('s-save').addEventListener('click', () => { if (engraving) download(engraving.blob, engraving.name); });
+$('s-save').addEventListener('click', async () => {
+  if (!engraving) return;
+  const { blob, end } = engraving, name = await toFile(`${plainName($('s-name').value).replace(/\.(ply|stl|dxf|xyz)$/i, '') || 'crystal'}${end}`, () => blob, 'Engrave file').catch((e) => toast(`It could not be saved: ${e.message}`));
+  if (name) toast(`Saved: ${name}`, true);
+});
 $('s-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('s-sheet').textContent); $('s-copy').textContent = 'Copied'; } catch { $('s-copy').textContent = 'Could not copy'; }
   setTimeout(() => { $('s-copy').textContent = 'Copy sheet'; }, 1800);
@@ -1128,21 +1124,129 @@ $('s-copy').addEventListener('click', async () => {
 
 // A project: the crystal, every object with its shape, place, settings and strokes. Laser settings belong to the computer and stay out of it.
 const APP_NAME = 'Atoms 3d Converter';
-$('p-save').addEventListener('click', async () => {
-  busy('Saving the project', 0.5);
+/** The crystal as it is now, as one file. bare: without the pictures it was made from; its objects show how they look in the crystal instead. */
+async function project(bare, name) {
+  const list = ready(), objects = await Promise.all(list.map(async (o) => {
+    const photo = bare ? await stage.snap(264, o.id) : o.photo;
+    return { name: name && list.length === 1 ? name : o.name, kind: o.shape.kind, bytes: o.bytes, photo: photo && new Uint8Array(await photo.arrayBuffer()), photoType: photo?.type,
+      set: o.set, start: o.start, want: o.want, auto: o.auto, share: o.share, edits: o.edits, touch: o.touch, was: o.was };
+  }));
+  return pack({ app: APP_NAME, version: list.some((o) => o.shape.built) ? 2 : 1, block: state.block, over: state.over, me: list.indexOf(me), objects });
+}
+
+// Saving a model: the name, and where to. `title`: what the crystal in the work area was last saved or opened as; `savedAs`: the crystal, in one word, as it is kept somewhere.
+let title = '', savedAs = '', shot = null, there = [], after = null;
+const asWord = () => wordOf(picture()), unsaved = () => building() || (ready().length > 0 && asWord() !== savedAs);
+const keepIn = () => document.querySelector('[name=k-to]:checked').value, sameName = () => there.find((m) => m.name.toLowerCase() === $('k-name').value.trim().toLowerCase());
+async function paintKeep() {
+  const to = keepIn(), full = $('k-name').value.trim();
+  $('k-note').textContent = { mine: `Kept in this browser, for you only. Load and the home page show it. Clearing the browser's data deletes it, so save a file too if you want to be sure.`,
+    file: picks ? 'You choose the folder next.' : `It goes to your browser's download folder. To choose a folder each time, turn on "Always ask you where to save files" in the browser's settings.`,
+    home: `Shown to everyone on the home page, free for any use (CC0). It is on this computer until you publish the website.` }[to];
+  $('k-with').hidden = to !== 'home' || !ready().some((o) => o.photo);
+  const twin = to !== 'file' && sameName();
+  $('k-twin').hidden = !twin;
+  $('k-twin').textContent = twin ? `There is already a model named ${twin.name} here. Saving replaces it.` : '';
+  $('k-save').textContent = twin ? 'Replace' : 'Save';
+  $('k-save').disabled = !full || !shot;
+}
+async function readThere() {
+  const to = keepIn();
+  const list = to === 'file' ? [] : await (to === 'mine' ? mine() : free(MODELS)).catch(() => []);
+  if (to === keepIn()) { there = list; paintKeep(); }
+}
+async function openKeep(then = null) {
+  after = then; shot = null; there = [];
+  $('k-name').value = fileName();
+  document.querySelector('[name=k-to][value=mine]').checked = true;
+  $('k-home').hidden = !state.status.owner;
+  $('k-photo').checked = false;
+  $('k-pic').removeAttribute('src');
+  $('d-keep').showModal();
+  $('k-name').select();
+  readThere();
+  for (let n = 0; n < 60 && (stage.playing || !settled()); n++) await sleep(100);      // the picture shows the finished crystal
+  if (!$('d-keep').open) return;
+  shot = await stage.snap();
+  $('k-pic').src = URL.createObjectURL(shot);
+  paintKeep();
+}
+$('p-save').addEventListener('click', () => openKeep());
+$('k-pic').addEventListener('load', (e) => URL.revokeObjectURL(e.target.src));
+$('k-name').addEventListener('input', paintKeep);
+$('k-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('k-save').click(); } });
+for (const r of document.querySelectorAll('[name=k-to]')) r.addEventListener('change', () => { there = []; paintKeep(); readThere(); });
+const text64 = (blob) => new Promise((yes, no) => { const r = new FileReader(); r.onload = () => yes(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+$('k-save').addEventListener('click', async () => {
+  const name = $('k-name').value.replace(/\s+/g, ' ').trim(), to = keepIn(), list = ready(), word = asWord(), then = after;
+  if (!name || !shot || !list.length) return;
+  const facts = { name, kind: list.every((o) => o.shape.kind === 'solid') ? 'solid' : 'relief', block: [...state.block], objects: list.length };
+  $('k-save').disabled = true;
   try {
-    const objects = await Promise.all(ready().map(async (o) => ({ name: o.name, kind: o.shape.kind, bytes: o.bytes, photo: o.photo && new Uint8Array(await o.photo.arrayBuffer()), photoType: o.photo?.type,
-      set: o.set, start: o.start, want: o.want, auto: o.auto, share: o.share, edits: o.edits, touch: o.touch, was: o.was })));
-    download(await pack({ app: APP_NAME, version: ready().some((o) => o.shape.built) ? 2 : 1, block: state.block, over: state.over, me: ready().indexOf(me), objects }), `${fileName()}.atoms`);
-  } catch (e) { toast(e.message); }
-  unbusy(500);
+    let said;
+    if (to === 'file') {
+      const as = await toFile(`${plainName(name).replace(/\.atoms$/i, '') || 'model'}.atoms`, () => project(), 'Atoms model');
+      if (!as) return;
+      title = as.replace(/\.atoms$/i, ''); said = `Saved: ${as}`;
+    } else if (to === 'mine') {
+      there = await mine().catch(() => []);
+      await shelve({ ...facts, picture: shot }, await project(), sameName()?.id);
+      title = plainName(name); said = `${name} is in My models.`;
+    } else {
+      await publish(APP, 'add', { ...facts, picture: await text64(shot), file: await text64(await project(!$('k-photo').checked, name)) });
+      title = plainName(name); said = `${name} is on your home page. Everyone sees it after you publish the website.`;
+    }
+    savedAs = word;
+    $('d-keep').close();
+    toast(said, true);
+    if (then) then();
+  } catch (e) { toast(e.message); } finally { paintKeep(); }
+});
+
+// Loading a model: from My models, from the free ones, or from a file.
+async function paintShelves() {
+  const go = (get) => async () => {
+    $('d-load').close();
+    busy('Opening the model', 0.05);
+    try { const { file, name } = await get(); await load(file, loadHow, name); } catch (e) { busy(''); toast(e.message); }
+  }, text = loadHow === 'add' ? 'Add' : 'Open';
+  const both = await Promise.allSettled([mine(), free(MODELS)]), [my, all] = both.map((r) => r.value ?? []);
+  $('l-mine').replaceChildren(...my.map((m) => own(m, { text, go: go(async () => ({ file: await fileOf(m.id), name: m.name })) }, paintShelves, toast)));
+  $('l-none').hidden = my.length > 0;
+  $('l-none').textContent = both[0].reason ? 'This browser does not keep models, as in a private window. Load them from files.' : 'Nothing saved yet. Save puts your crystal here.';
+  $('l-free').replaceChildren(...all.map((m) => modelCard(m, freeFile(MODELS, m, 'webp'), { text, go: go(() => fetchFree(MODELS, m.id)) },
+    state.status.owner ? [{ text: 'Take off the home page', sure: 'Take it off for everyone?', go: async () => { try { await publish(APP, 'remove', { id: m.id }); await paintShelves(); } catch (e) { toast(e.message); } } }] : [])));
+  $('l-off').hidden = all.length > 0;
+}
+/** Is there a model to show at once? Chosen on the home page: #mine=ID or #free=ID. */
+async function wished() {
+  const [, shelf, id] = location.hash.match(/^#(mine|free)=([\w-]{1,80})$/) ?? [];
+  if (!shelf) return false;
+  history.replaceState(null, '', location.pathname + location.search);      // a reload does not take you back to it
+  busy('Opening the model', 0.05);
+  try {
+    const m = shelf === 'free' ? await fetchFree(MODELS, id) : { ...(await mine()).find((v) => v.id === id), file: await fileOf(id) };
+    await load(m.file, undefined, m.name);
+  } catch (e) { busy(''); toast(e.message); }
+  return true;
+}
+addEventListener('hashchange', wished);
+
+// The name at the top leads to the home page, where the models are. What is not saved would be gone.
+$('b-logo').href = `${HOME}#models`;
+$('b-logo').addEventListener('click', async (e) => {
+  if (e.ctrlKey || e.metaKey || e.shiftKey || !unsaved()) return;
+  e.preventDefault();
+  const leave = () => { location.href = $('b-logo').href; }, can = ready().length > 0 && !building();
+  const answer = await ask('Save before you leave?', building() ? 'A shape is still being built. If you leave now, it is lost.' : 'This crystal has changes that are not saved. On the home page they are gone.', [...(can ? [['Save', 'save']] : []), ['Leave without saving', 'go']]);
+  if (answer === 'go') leave(); else if (answer === 'save') openKeep(leave);
 });
 /** A file from any Load button, or dropped on the page: a project, or laser settings as an earlier version saved them. how: 'add' puts what is in a project into this crystal; not said: the user is asked. */
-async function load(file, how) {
+async function load(file, how, name) {
   if (!file) return;
   try {
     const [a, b] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
-    if (a === 0x1f && b === 0x8b) { await openProject(file, how); return; }
+    if (a === 0x1f && b === 0x8b) { await openProject(file, how, name ?? file.name?.replace(/\.atoms$/i, '') ?? ''); return; }
     let got = null;
     try { got = JSON.parse(await file.text()); } catch { /* something else */ }
     if (!SAFE[got?.laser?.type]) throw new Error('This is not a project file of this app.');
@@ -1167,11 +1271,11 @@ function touched(raw, start) {
   if (!Array.isArray(raw.touch) || !raw.touch.length) return {};
   try { return { touch: raw.touch.slice(0, 400).map(entry), was: Object.fromEntries(Object.keys(FINE.relief).map((k) => [k, tame(raw.was, start)[k]])) }; } catch { return {}; }
 }
-async function openProject(file, how) {
+async function openProject(file, how, name) {
   if (!state.objects.length) how = 'new';
   how ??= await ask('Where should this project go?', 'Add its objects to the crystal you have now, or open it in place of that crystal.', [['Add to this crystal', 'add'], ['Open it instead', 'new']]);
-  if (!how || (how === 'add' && full())) return;
-  busy('Opening the project', 0.2);
+  if (!how || (how === 'add' && full())) { busy(''); return; }
+  busy('Opening the model', 0.2);
   const p = await unpack(file), list = Array.isArray(p.objects) ? p.objects.slice(0, MOST) : [];
   if (p.app !== APP_NAME || !list.length || !list.every((o) => o.bytes instanceof Uint8Array)) throw new Error('This is not a project file of this app.');
   if (![1, 2].includes(p.version)) throw new Error('This project was made with a newer version of the app.');
@@ -1183,7 +1287,7 @@ async function openProject(file, how) {
     strokesFrom(Math.max(0, ...edits.map((e) => e.id || 0)));
     made.push(object({ name: String(raw.name ?? 'object').slice(0, 120), photo: raw.photo instanceof Uint8Array ? new Blob([raw.photo], { type: /^image\/[\w.+-]+$/.test(raw.photoType) ? raw.photoType : 'image/webp' }) : null, kind: shape.kind, shape, bytes: raw.bytes, start,
       set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 100 ? raw.share : 0.5, edits, ...touched(raw, start) }));
-    busy('Opening the project', 0.2 + (0.6 * (i + 1)) / list.length);
+    busy('Opening the model', 0.2 + (0.6 * (i + 1)) / list.length);
   }
   if (how === 'add') { for (const s of shapes.values()) coming.delete(s.key); await join(made); return; }
   const least = leastSide();
@@ -1197,6 +1301,7 @@ async function openProject(file, how) {
   now = null; steps.length = undone.length = 0;
   mark();
   paint();
+  title = plainName(name); savedAs = asWord();
 }
 /** Objects of a saved project come into the crystal that is there, each with its own settings: at its saved size if there is room beside the others, else smaller. */
 async function join(made) {
@@ -1219,8 +1324,9 @@ async function join(made) {
   if (left) toast(`A crystal can hold ${MOST} objects: ${left} of the project ${left > 1 ? 'were' : 'was'} left out.`);
 }
 let loadHow;
-function pickFile(how) { loadHow = how; $('loads').click(); }
-for (const id of ['p-load', 'start-load']) $(id).addEventListener('click', () => pickFile());
+function openShelves(how) { loadHow = how; $('t-load').textContent = how === 'add' ? 'Add a saved model' : 'Load a model'; $('d-load').showModal(); $('d-load').scrollTop = 0; paintShelves(); }
+for (const id of ['p-load', 'start-load']) $(id).addEventListener('click', () => openShelves());
+$('l-file').addEventListener('click', () => { $('d-load').close(); $('loads').click(); });
 $('loads').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; load(f, loadHow); });
 
 // ------------------------------------------------------------------------------------------------ the machine
@@ -1346,7 +1452,7 @@ stage.setDots(atom(), true);
 stage.idle = true;
 if (!HERE) $('how').textContent = 'or drop it anywhere, or paste it. The app on your computer converts it: the picture is not sent to this website.';
 if (!SITE) connect().then((ok) => { if (!ok) toast('The app on this computer is not answering. Start it again.'); });
-take().then((files) => {
+wished().then((does) => (does ? [] : take())).then((files) => {
   if (files.length) open(files);                              // chosen on the home page
   else if (SITE && (HERE || stored('linked', false))) connect();        // have the app's abilities ready
 });

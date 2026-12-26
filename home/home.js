@@ -4,6 +4,8 @@ import { Stage } from '../web/stage.js';
 import { lightControls } from '../web/light.js';
 import { PROMPTS } from '../web/prompts.js';
 import { give } from '../web/handoff.js';
+import { holdOn } from '../web/line.js';
+import { mine, free, freeFile, publish, own, card, plainName } from '../web/shelf.js';
 import { read } from './crystal.js';
 
 const RELIEF = 'One picture, photo relief', EXAMPLES = {
@@ -14,6 +16,8 @@ const RELIEF = 'One picture, photo relief', EXAMPLES = {
   robot: { how: 'Front, side and back, full 3D', alt: 'A white robot seen from the front, the side and the back', pic: 'home/robot.jpg', round: true },
   knight: { how: 'One picture, full 3D', alt: 'A knight in armour leaning on his sword', pic: 'home/pics/knight.jpg', round: true },
 };
+const APP = location.pathname === '/home';                       // the app shows this page too, beside its converter: then it must not stop meanwhile
+if (APP) holdOn();
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('view'), { width: $('l-width'), height: $('l-height'), depth: $('l-depth') });
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -76,6 +80,30 @@ async function convert(files) {
 $('file').addEventListener('change', (e) => convert([...e.target.files]));
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); convert([...e.dataTransfer.files]); });
+
+// ---------------------------------------------------------------- the models
+let mayChange = false;                                        // the owner's own app: free models can be taken off here
+async function paintFree() {
+  try {
+    const list = await free('models/');
+    $('free').replaceChildren(...list.map((m) => card(m, freeFile('models/', m, 'webp'), { text: 'View object', href: `web/#free=${m.id}` }, [
+      { text: 'Download', href: freeFile('models/', m), name: `${plainName(m.name) || m.id}.atoms`, title: 'The model as a file for the work area (.atoms)' },
+      ...(mayChange ? [{ text: 'Take off', title: 'Take it off the home page', sure: 'Take it off for everyone?', go: async () => { try { await publish('', 'remove', { id: m.id }); await paintFree(); } catch (e) { said(e.message); } } }] : [])])));
+    $('free-none').hidden = list.length > 0;
+    $('free-none').textContent = 'There are none here at the moment.';
+  } catch { $('free-none').hidden = false; $('free-none').textContent = 'The free models could not be loaded. Reload the page.'; }
+}
+async function paintOwn() {
+  let list = [], none = 'Nothing saved yet. Open the converter, make a crystal and choose Save.';
+  try { list = await mine(); } catch { none = 'This browser does not keep models, as in a private window. Save them as files instead.'; }
+  $('own').replaceChildren(...list.map((m) => own(m, { text: 'View object', href: `web/#mine=${m.id}` }, paintOwn, said)));
+  $('own-none').hidden = list.length > 0;
+  $('own-none').textContent = none;
+}
+$('load').addEventListener('change', (e) => convert([...e.target.files]));
+Promise.all([paintFree(), paintOwn()]).then(() => { if (/^#(models|mine|prompts|laser|get)$/.test(location.hash)) $(location.hash.slice(1)).scrollIntoView(); });      // the lists made the page longer
+if (APP) fetch('api/status').then((r) => r.json()).then((s) => { if (s.owner) { mayChange = true; paintFree(); } }).catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('own').contains(document.activeElement)) paintOwn(); });      // saved in another tab meanwhile
 
 let timer;
 function said(text) { $('said').textContent = text; $('said').hidden = false; clearTimeout(timer); timer = setTimeout(() => { $('said').hidden = true; }, 5000); }

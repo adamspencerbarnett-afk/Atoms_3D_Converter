@@ -12,6 +12,7 @@ the rest from their makers.
 | Cat photo by Stefan van der Walt, from [scikit-image](https://github.com/scikit-image/scikit-image), **included** | examples | CC0 |
 
 The portrait, fantasy, soldier, robot, knight and front-side-back pictures were made with AI by the developer. They show no real person.
+The free models in `models/` were made from these pictures and are [CC0](models/README.md).
 
 ## Models
 | Model | Used for | Licence |

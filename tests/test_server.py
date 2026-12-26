@@ -24,6 +24,7 @@ from atoms import pictures, server, solid, views
 def app(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "WORK", tmp_path)
     monkeypatch.setattr(solid, "HOME", tmp_path / "home")
+    monkeypatch.setattr(solid, "COMFY", tmp_path / "home/ComfyUI")       # never the real engine
     s = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     port = s.server_address[1]
@@ -403,6 +404,74 @@ def test_the_bar_follows_the_engine():
     assert solid.progress(bars((12, 12), (1, 20)))[0] == "Building the shape"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12)))[0] == "Making the surface"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12), (12, 12))) == ("Closing the surface", 0.95)
+    assert solid.progress(bars((12, 12), (20, 20), (8, 12), (12, 12), (3, 19))) == ("Closing the surface", 0.95)   # the remesh's own bar after them
+
+
+def test_full_3d_keeps_its_measured_settings():
+    """Measured on five figures (LOG.md 2026-12-26): fine detail at 1536 (1280 and 1024 lose raised detail such as the
+    robot's eyes), its sampler at 8 steps (12 gave the same shape), the light's sampler at 12 (8 makes it paler)."""
+    for names in ({"front": "a.png"}, {"front": "a.png", "left": "b.png", "back": "c.png"}):
+        g = solid.graph(names)
+        assert g["up"]["inputs"]["target_resolution"] == 1536
+        assert (g["s1"]["inputs"]["steps"], g["s2"]["inputs"]["steps"], g["s3"]["inputs"]["steps"], g["s4"]["inputs"]["steps"]) == (12, 20, 8, 12)
+
+
+def test_the_engine_starts_while_the_relief_before_full_3d_is_made(app, monkeypatch):
+    """The page builds a relief first and full 3D after it (allRound); "then" says so, and the engine starts meanwhile."""
+    warmed = []
+    monkeypatch.setattr(solid, "warm", lambda: warmed.append(1))
+    monkeypatch.setattr(solid, "ready_views", lambda: True)
+    monkeypatch.setattr(pictures, "subject", lambda img, cut=True: (np.asarray(img.convert("L")) < 128).astype(np.float32))
+    monkeypatch.setattr(pictures, "_near", lambda pic, res=0: np.asarray(pic.convert("L"), np.float32))
+    sheet = np.full((300, 600, 3), 255, np.uint8)
+    for x in (60, 270, 450):
+        sheet[30:270, x:x + 90] = 60
+
+    def relief(a, then):
+        b = io.BytesIO()
+        Image.fromarray(a).save(b, "PNG")
+        pid = json.loads(app("POST", "/api/picture", b.getvalue())[1])["id"]
+        job = json.loads(app("POST", "/api/shape", json.dumps({"id": pid, "kind": "relief", "then": then}))[1])["job"]
+        for _ in range(100):
+            if json.loads(app("GET", f"/api/job/{job}")[1])["state"] != "running":
+                break
+            time.sleep(0.05)
+        n = len(warmed)
+        warmed.clear()
+        return n
+    assert relief(sheet, "views") == 1                  # several views found: full 3D follows
+    assert relief(sheet[:, :200], "views") == 0         # one view: the page stays with the relief
+    assert relief(sheet[:, :200], "solid") == 1         # the Full 3D card was chosen
+    assert relief(sheet, None) == 0                     # the Photo relief card: nothing follows
+
+
+def test_the_engine_starts_early_and_once(tmp_path, monkeypatch):
+    """warm() starts the engine without waiting; the build then waits only for what is left of its start."""
+    comfy = tmp_path / "ComfyUI"
+    for f in solid.NEEDS:
+        (comfy / "models" / f).parent.mkdir(parents=True, exist_ok=True)
+        (comfy / "models" / f).write_bytes(b"")
+    (comfy / ".venv/bin").mkdir(parents=True)
+    (comfy / ".venv/bin/python").symlink_to(sys.executable)
+    (comfy / "main.py").write_text(      # a stand-in that answers after a second, like the engine after its start
+        "import sys, time\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\ntime.sleep(1)\n"
+        "class H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'{}')\n"
+        "    def log_message(self, *a): pass\n"
+        "HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port') + 1])), H).serve_forever()\n")
+    monkeypatch.setattr(solid, "COMFY", comfy)
+    monkeypatch.setattr(solid, "HOME", tmp_path)
+    told = []
+    try:
+        solid.warm()
+        first = solid._proc
+        assert first and first.poll() is None
+        solid.warm()                                        # already starting: no second engine
+        assert solid._proc is first
+        solid._start(lambda step, share: told.append(step))
+        solid._start(lambda step, share: told.append(step))  # it answers now: nothing to wait for
+        assert solid._proc is first and told == ["Starting the 3D engine"]
+    finally:
+        solid.stop()
 
 
 def test_linux_can_wake_the_app_and_hand_it_its_open_door(tmp_path):

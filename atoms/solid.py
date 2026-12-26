@@ -27,6 +27,7 @@ STAGES = [("Finding the rough form", 0.08, 0.20), ("Building the shape", 0.20, 0
           ("Painting the light", 0.78, 0.92)]                  # the four samplers, in order, with their share of the bar
 _proc: subprocess.Popen | None = None
 _port = 0
+_up = False                              # the running engine has answered
 _lock = threading.Lock()
 _dropped = threading.Event()             # the user moved on: give the card back
 
@@ -74,11 +75,40 @@ def _call(path: str, body: dict | None = None, timeout: float = 30) -> bytes:
         return r.read()
 
 
+def warm() -> None:
+    """Start the engine now without waiting for it: it gets ready while the picture is cut out or its relief is made
+    (saves its start, 7-9 s, on the first full 3D build of a session)."""
+    if ready() and _lock.acquire(blocking=False):
+        try:
+            _spawn()
+        finally:
+            _lock.release()
+
+
 def _start(tell) -> None:
-    global _proc, _port
-    if _proc and _proc.poll() is None:
+    global _up
+    if _up and _proc and _proc.poll() is None:
         return
     tell("Starting the 3D engine", 0.03)
+    _spawn()
+    for _ in range(240):
+        if _proc.poll() is not None:
+            raise SolidError("The 3D engine did not start. Its log is " + str(HOME / "comfy.log"))
+        try:
+            _call("/system_stats", timeout=2)
+            _up = True
+            return
+        except (OSError, urllib.error.URLError):
+            time.sleep(0.5)
+    raise SolidError("The 3D engine took too long to start.")
+
+
+def _spawn() -> None:
+    """Start the engine's process if it is not running; it answers some seconds later."""
+    global _proc, _port, _up
+    if _proc and _proc.poll() is None:
+        return
+    _up = False
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         _port = s.getsockname()[1]
@@ -92,15 +122,6 @@ def _start(tell) -> None:
                               "--database-url", "sqlite:///:memory:"],
                              cwd=COMFY, stdout=log, stderr=log)
     log.close()
-    for _ in range(240):
-        if _proc.poll() is not None:
-            raise SolidError("The 3D engine did not start. Its log is " + str(HOME / "comfy.log"))
-        try:
-            _call("/system_stats", timeout=2)
-            return
-        except (OSError, urllib.error.URLError):
-            time.sleep(0.5)
-    raise SolidError("The 3D engine took too long to start.")
 
 
 def forget() -> None:
@@ -140,7 +161,7 @@ def graph(names: dict[str, str], seed: int = 42, fine: int = 1536) -> dict:
         "shp": n("Trellis2ShapeStage", positive=["cnd", 0], negative=["cnd", 1], voxel=["vox", 0]),
         "s2": sample("mb", "shp", 20, 7.5, "normal", seed),
         "up": n("Trellis2UpsampleStage", positive=["shp", 0], negative=["shp", 1], shape_latent=["s2", 0], vae=["vae", 0], target_resolution=fine),
-        "s3": sample("mb", "up", 12, 7.5, "simple", seed),
+        "s3": sample("mb", "up", 8, 7.5, "simple", seed),     # 12 in the template: same detail at 8, a third faster (LOG.md 2026-12-26)
         "dec": n("VaeDecodeShapeTrellis", samples=["s3", 0], vae=["vae", 0]),
         "rem": n("RemeshMesh", **{"mesh": ["dec", 0], "resolution": 768, "sign_mode": "solid", "sign_mode.fill": 20.0, "sign_mode.qef": False,
                                   "band": 1.0, "project_back": 0.0, "fix_poles": False, "smooth_iters": 8, "drop_small_components": 0.01,
@@ -246,7 +267,7 @@ def progress(log: str) -> tuple[str, float]:
     if stage < 0:
         return "Reading the picture", 0.06
     name, a, b = STAGES[min(stage, len(STAGES) - 1)]
-    if share >= 1 and stage >= len(STAGES) - 1:
+    if (share >= 1 and stage >= len(STAGES) - 1) or stage >= len(STAGES):      # later bars are the surface's own (remesh)
         return "Closing the surface", 0.95
     if share >= 1 and stage == len(STAGES) - 2:
         return "Making the surface", 0.74

@@ -809,7 +809,8 @@ async function build(o, first = false, way) {
   safe('wait', 'Building the shape…');
   gate();
   try {
-    const { job } = await (await api('/api/shape', { id: o.source, kind: o.kind, cut: o.cut, keep: state.objects.map((v) => v.source).filter(Boolean) })).json();
+    const then = first && o.kind === 'relief' && way !== 'relief' ? (way === 'solid' ? 'solid' : 'views') : undefined;   // full 3D may follow (allRound): the app starts its engine meanwhile
+    const { job } = await (await api('/api/shape', { id: o.source, kind: o.kind, cut: o.cut, keep: state.objects.map((v) => v.source).filter(Boolean), then })).json();
     let j;
     do {
       await sleep(350);

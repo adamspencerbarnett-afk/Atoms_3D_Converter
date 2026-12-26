@@ -77,7 +77,9 @@ def new_picture(data: bytes) -> dict:
     return {"id": pid, "width": img.width, "height": img.height}
 
 
-def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
+def shape_job(job: dict, pid: str, kind: str, cut: bool, then: str | None = None) -> None:
+    """then: what the page builds next, "solid", or "views" = full 3D if the picture shows several views; the 3D engine
+    starts meanwhile, so the full 3D job does not wait for its start."""
     def tell(step: str, share: float) -> None:
         job.update(step=step, share=round(share, 3))
     try:
@@ -91,9 +93,13 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
                 job["busy"] = True
                 if job.get("dropped"):
                     raise solid.SolidError("Stopped.")
+                if kind != "relief" or then == "solid":
+                    solid.warm()                                    # it starts while the picture is cut out
                 tell("Finding the subject" if cut else "Reading the picture", 0.05)
                 out = file()                                        # the views this shape is made from
                 seen = (views.cut if cut else views.whole)(d, ("front",) if kind == "relief" else views.SIDES)
+                if then == "views" and len(views.read(d)["list"]) > 1 and solid.ready_views():
+                    solid.warm()                                    # full 3D follows: it starts while the depth is read
                 head = {"views": views.public(d)["sides"]}
                 if kind == "relief":
                     tell("Reading the depth", 0.45)
@@ -120,7 +126,7 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
         job.update(state="failed", error="Something went wrong while building the shape. The terminal has the details.")
 
 
-def start_job(pid: str, kind: str, cut: bool, keep: list[str] = ()) -> str:
+def start_job(pid: str, kind: str, cut: bool, keep: list[str] = (), then: str | None = None) -> str:
     """keep: the other pictures in the crystal. A long job for any other picture, or for this one, is not wanted any more."""
     for k in [k for k, j in jobs.items() if j["state"] != "running" and time.time() - j["at"] > 3600]:
         jobs.pop(k, None)
@@ -131,7 +137,7 @@ def start_job(pid: str, kind: str, cut: bool, keep: list[str] = ()) -> str:
                 solid.drop()
     jid = secrets.token_hex(8)
     jobs[jid] = {"state": "running", "kind": kind, "of": pid, "step": "Starting", "share": 0, "at": time.time()}
-    threading.Thread(target=shape_job, args=(jobs[jid], pid, kind, cut), daemon=True).start()
+    threading.Thread(target=shape_job, args=(jobs[jid], pid, kind, cut, then), daemon=True).start()
     return jid
 
 
@@ -348,8 +354,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = d.get("kind")
             if kind not in ("relief", "solid"):
                 raise Refused(400, "Unknown kind of shape.")
-            keep = d.get("keep")
-            return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)), keep if isinstance(keep, list) else ())})
+            keep, then = d.get("keep"), d.get("then")
+            return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)), keep if isinstance(keep, list) else (),
+                                               then if then in ("solid", "views") else None)})
         if path.startswith("/mcp/"):
             r = chat.now.mcp(self.json_body())
             return self.send(r) if r else self.send(b"", code=202)

@@ -331,13 +331,19 @@ export const buffers = (list) => list.flatMap((r) => Object.values(r).filter(Arr
  * The work of layDots as lists of jobs that can be done at the same time: yields { jobs, share }, takes back their results in the same order (`take`), returns
  * the dots. A job for a strip must reach whoever did the first one for it.
  */
-export function* laying(mesh, { onProgress, ...o }) {
+export function* laying(mesh, { onProgress, seeds, ...o }) {
   const parts = mesh.index.length ? cut(mesh, o) : [], S = parts.length, [sx, sy, sz] = scales(o), edges = parts.map(() => ({ low: [], high: [] })), all = WORK.reduce((a, b) => a + b, 0), none = new Float32Array(0);
   const join = (...lists) => { const l = lists.flat(), out = new Float32Array(l.reduce((n, v) => n + v.length, 0)); let at = 0; for (const v of l) { out.set(v, at); at += v.length; } return out; };
+  // dots that are there before all others (detail.js): every strip keeps clear of those in and beside it
+  const S0 = seeds?.lum.length ? Float32Array.from(seeds.xyz, (v, i) => v * [sx, sy, sz][i % 3]) : null, R = RADII[0] + 1, there = parts.map(({ o: { axis = 1, from = -Infinity, to = Infinity } }) => {
+    const out = [], k = axis ? sy : sx;
+    for (let i = 0; S0 && i < S0.length; i += 3) if (S0[i + axis] > from * k - R && S0[i + axis] < to * k + R) out.push(S0[i], S0[i + 1], S0[i + 2]);
+    return Float32Array.from(out);
+  });
   let done = 0;
   for (let p = 0; p < RADII.length; p++) for (let half = 0; half < Math.min(2, S); half++) {
     const jobs = [];
-    for (let at = half; at < S; at += 2) jobs.push({ at, begin: p ? undefined : parts[at], pass: p, near: S > 1 ? join(edges[at - 1]?.high ?? [], edges[at + 1]?.low ?? []) : undefined });
+    for (let at = half; at < S; at += 2) jobs.push({ at, begin: p ? undefined : parts[at], pass: p, near: S > 1 || S0 ? join(edges[at - 1]?.high ?? [], edges[at + 1]?.low ?? [], there[at]) : undefined });
     const back = yield { jobs, share: done };
     jobs.forEach(({ at }, i) => { parts[at] = null; edges[at].low.push(back[i].low); edges[at].high.push(back[i].high); });
     done += WORK[p] / all / Math.min(2, S);
@@ -369,7 +375,13 @@ export function* laying(mesh, { onProgress, ...o }) {
     lum[i] = m.L[at]; inner[i] = m.I[at]; rank[i] = (i + 0.5) / n;
     if (mark) for (let k = 0; k < 3; k++) mark[b + k] = m.K[a + k];
   }
-  return { count: n, xyz, normal, lum, mark, rank, inner, clipped: tried ? outside / tried : 0 };
+  const dots = { count: n, xyz, normal, lum, mark, rank, inner, clipped: tried ? outside / tried : 0 };
+  if (S0) {
+    const m = seeds.lum.length;
+    for (const k of ['xyz', 'normal', 'lum', 'mark', 'rank', 'inner']) if (dots[k]) { const all = new dots[k].constructor(dots[k].length + (seeds[k]?.length ?? m)); all.set(dots[k]); if (seeds[k]) all.set(seeds[k], dots[k].length); dots[k] = all; }
+    dots.count = n + m;
+  }
+  return dots;
 }
 
 /**
@@ -378,6 +390,7 @@ export function* laying(mesh, { onProgress, ...o }) {
  * o: { gapXY, gapZ, beam: 'z' (crystal lies on its back) | 'y' (stands), shells, skin: mm, no dot lies deeper under the surface, layerGap (gap units, >= 1),
  *      inward: 'normal' | 'back', closed: the surface has an inside, and deeper shells must stay in it, bounds: {min:[3], max:[3]} the part of the block dots may use,
  *      facing: the dots are looked at from the front, so their order goes by how they are spread from there (order.js),
+ *      seeds: dots that are there before all others, each a safe gap from the next: { xyz, normal, lum, mark, rank } (detail.js); they come last in the result,
  *      plane: mm, dots lie only at whole steps of this along the beam, and of 0.001 mm across it, so the machine works in flat layers and neither it nor the file rounds anything, seed, onProgress }
  * -> { count, xyz, normal, lum, mark (Int8), rank, inner (1: under the surface, 0: on it), clipped } (mm; typed arrays; sorted by rank; clipped: share of tries outside the bounds)
  */

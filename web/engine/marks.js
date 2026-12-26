@@ -37,7 +37,7 @@ function ofGrid({ grid: G, box, mask, light, height, facts }) {
   });
 }
 /** The sum over a square of 2 r + 1 around every spot: along the rows, then down the columns, a whole row at a time. */
-function sums(v, G, r) {
+export function sums(v, G, r) {
   const row = new Float32Array(G * G), out = new Float32Array(G * G), run = new Float64Array(G);
   for (let j = 0; j < G; j++) {
     const at = j * G;

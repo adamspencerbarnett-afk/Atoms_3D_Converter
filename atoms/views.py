@@ -83,24 +83,35 @@ def _mask(d: Path, file: str, img: Image.Image) -> np.ndarray:
     return np.load(f).astype(np.float32) / 255
 
 
+def _open(d: Path, file: str) -> Image.Image:
+    img = Image.open(d / file)
+    img.load()
+    return img
+
+
+def _look(d: Path, mask: np.ndarray) -> dict:
+    """Is the one picture a sheet of views? Looked for once. -> what `read` gives"""
+    boxes = pictures.sheet(mask)
+    with _lock:
+        v = read(d)
+        if boxes and len(v["list"]) == 1:
+            v["list"] = [{"file": "picture.png", "box": b, "side": s} for b, s in zip(boxes, SIDES)]
+        v["looked"] = True
+        _write(d, v)
+    return v
+
+
 def cut(d: Path, wanted=SIDES) -> dict[str, tuple[Image.Image, np.ndarray]]:
     """side -> (picture, mask of that view alone). The first time, one picture is searched for a sheet of views."""
     v, open_ = read(d), {}
 
     def both(file: str):
         if file not in open_:
-            img = Image.open(d / file)
-            img.load()
+            img = _open(d, file)
             open_[file] = (img, _mask(d, file, img))
         return open_[file]
     if not v["looked"]:
-        boxes = pictures.sheet(both("picture.png")[1])
-        with _lock:
-            v = read(d)
-            if boxes and len(v["list"]) == 1:
-                v["list"] = [{"file": "picture.png", "box": b, "side": s} for b, s in zip(boxes, SIDES)]
-            v["looked"] = True
-            _write(d, v)
+        v = _look(d, both("picture.png")[1])
     out = {}
     for x in v["list"]:
         if x["side"] in wanted:
@@ -110,6 +121,29 @@ def cut(d: Path, wanted=SIDES) -> dict[str, tuple[Image.Image, np.ndarray]]:
                 only = np.zeros_like(m)
                 only[:, x0:x1] = m[:, x0:x1]
                 m = only
+            out[x["side"]] = (img, m)
+    return out
+
+
+def whole(d: Path, wanted=SIDES) -> dict[str, tuple[Image.Image, np.ndarray]]:
+    """The same with the background remover off: everything that is in the pictures. For all sides, a sheet of views is still taken apart, halfway between them; for the front alone the picture stays whole."""
+    v = read(d)
+    if not v["looked"] and len(wanted) > 1:
+        try:
+            v = _look(d, _mask(d, "picture.png", _open(d, "picture.png")))
+        except pictures.PictureError:                               # nothing stands out: one view then
+            pass
+    out, boxes = {}, sorted(x["box"] for x in v["list"] if x["box"])
+    for x in v["list"]:
+        if x["side"] in wanted:
+            img = _open(d, x["file"])
+            m = pictures.subject(img, False)
+            if x["box"] and len(wanted) > 1:
+                n = boxes.index(x["box"])
+                left = (boxes[n - 1][2] + x["box"][0]) // 2 if n else 0
+                right = (x["box"][2] + boxes[n + 1][0]) // 2 if n + 1 < len(boxes) else m.shape[1]
+                m = m.copy()
+                m[:, :left] = m[:, right:] = 0
             out[x["side"]] = (img, m)
     return out
 

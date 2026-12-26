@@ -2,9 +2,31 @@
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 # Sets up Atoms 3d Converter. Safe to run again.
 #   ./setup.sh            the app and the photo relief (about 5 GB with its models)
+#   ./setup.sh --autostart     the app starts by itself when its page or the website asks for it, and stops after the last tab; --no-autostart ends that
 #   ./setup.sh --full3d   also full 3D: ComfyUI and Pixal3D in ~/.atoms3d (about 24 GB, an NVIDIA card with 24 GB)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
+
+# Starts by itself: Linux (systemd) keeps the address open and starts the app with the first request. Only for this user, no password
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; unit=atoms-3d-converter
+if [ "${1:-}" = "--autostart" ]; then
+  [ -x .venv/bin/python ] || { echo "Run ./setup.sh first."; exit 1; }
+  mkdir -p "$units"
+  old="$(cat "$units/$unit".{socket,service} 2>/dev/null || true)"
+  printf '%s\n' "[Unit]" "Description=Atoms 3d Converter: its address" "" "[Socket]" "ListenStream=127.0.0.1:8353" "" "[Install]" "WantedBy=sockets.target" > "$units/$unit.socket"
+  printf '%s\n' "[Unit]" "Description=Atoms 3d Converter" "StartLimitIntervalSec=0" "" "[Service]" "ExecStart=\"$PWD/run.sh\" --no-browser" "TimeoutStopSec=20" > "$units/$unit.service"
+  [ -z "$old" ] || [ "$old" = "$(cat "$units/$unit".{socket,service})" ] || systemctl --user daemon-reload
+  systemctl --user --no-reload enable "$unit.socket"
+  systemctl --user start "$unit.socket" || { echo "Close Atoms 3d Converter first, then run this again."; exit 1; }
+  echo "Done. The app now starts by itself when its page or the website needs it."
+  exit
+elif [ "${1:-}" = "--no-autostart" ]; then
+  systemctl --user disable --now "$unit.socket" || true
+  systemctl --user stop "$unit.service" || true
+  rm -f "$units/$unit.socket" "$units/$unit.service"
+  echo "Done. Start the app yourself from now on."
+  exit
+fi
 command -v uv >/dev/null || { echo "This needs uv: https://docs.astral.sh/uv/getting-started/installation/"; exit 1; }
 export UV_HTTP_TIMEOUT=500 HF_HUB_DISABLE_TELEMETRY=1
 

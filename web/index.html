@@ -94,7 +94,7 @@
     <div id="pad" role="slider" tabindex="0" aria-label="Where the light comes from. Use the arrow keys." aria-valuenow="0" aria-valuetext=""><i></i></div>
     <div class="field key"><label for="sculpt">Light and shadow</label><output id="o-sculpt"></output><input id="sculpt" type="range" min="0" max="2" step="0.01" aria-describedby="n-sculpt"><small id="n-sculpt">Shapes the figure with a lamp. Drag the ball to aim it.</small></div>
   </div>
-  <label class="check"><input type="checkbox" id="cut" checked> Remove background</label>
+  <label class="check"><input type="checkbox" id="cut" checked> Background remover</label>
   <button id="b-reset">Reset all to defaults</button>
 </aside>
 
@@ -130,6 +130,17 @@
   </details>
 </div>
 
+<!-- AI Chat: works on the chosen object, beside the crystal, which shows every change -->
+<button id="b-chat" class="quiet" aria-expanded="false" aria-controls="chat" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v10H9l-4 3v-3H3z"/><path d="M7 9h.01M10 9h.01M13 9h.01"/></svg>AI Chat</button>
+<section id="chat" aria-labelledby="t-chat" hidden>
+  <div class="top"><h2 id="t-chat">AI Chat</h2><button id="c-close" class="x" aria-label="Close">×</button></div>
+  <div id="c-log" role="log" aria-label="Conversation" tabindex="0"><p class="ai">Tell me what should look better: the eyes, the hair, a fold, the whole figure. I can also add a part, like an antenna or whiskers, or repair one. For a whole new object, like an animal or a car, add a picture of it instead. The dots always keep their safe gap.</p></div>
+  <p id="c-none" class="hint" hidden>No AI is connected yet. <a href="https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter/blob/main/docs/AI.md" target="_blank" rel="noopener">How to connect one</a>. Quick enhance works without.</p>
+  <div class="picks"><button id="c-all" class="quiet" title="The AI looks at the whole figure and improves it place by place. Takes a few minutes">Enhance everything</button><button id="c-quick" class="quiet" title="Fades and fine lines from the picture in a few seconds. No AI, nothing is sent">Quick enhance</button><button id="c-plain" class="quiet" title="Takes away everything the enhancement and the AI changed on this figure" hidden>Plain conversion</button></div>
+  <div class="ask" id="c-ask"><textarea id="c-text" rows="2" maxlength="4000" aria-label="Your wish" placeholder="Make the eyes clearer, or add an antenna"></textarea><button id="c-send" class="main">Send</button><button id="c-stop" class="main" hidden>Stop</button></div>
+  <p id="c-hint" class="hint"></p>
+</section>
+
 <!-- Safety readout and save button -->
 <footer id="gauge" hidden>
   <div class="safe" id="safe"><b></b><span></span></div>
@@ -152,6 +163,14 @@
   <form method="dialog"><button class="x" aria-label="Close">×</button></form>
   <h2 id="t-add">Add an object</h2>
   <p>Two kinds of pictures give the best results. Upload your own, or copy a prompt into your AI picture maker and change the words in [brackets] first.</p>
+  <div class="remover">
+    <b id="t-remover">Turn Background Remover:</b>
+    <div class="kind" role="radiogroup" aria-labelledby="t-remover" aria-describedby="n-remover">
+      <label><input type="radio" name="remover" value="off"><span>Off</span></label>
+      <label><input type="radio" id="remover" name="remover" value="on" checked><span>On</span></label>
+    </div>
+    <small id="n-remover"></small>
+  </div>
   <div class="ways">
     <section data-way="relief" aria-labelledby="w-relief">
       <h3 id="w-relief">Photo relief</h3>

@@ -6,15 +6,19 @@ import { lightControls } from './light.js';
 import { Brush, from as strokesFrom } from './brush.js';
 import { Box } from './box.js';
 import { MACHINE, SAFE, BEFORE, STRENGTH, STEPS, white, DOTS, PLANE, CRYSTAL, safeFor, held as keep, past, fillFor, LAYERS, wishOf as wishFor } from './engine/auto.js';
-import { loadShape } from './engine/shape.js';
+import { loadShape, turner } from './engine/shape.js';
 import { safeRoom, roomOf, seat, largestIn, dims, pulled, freeSpot, RANGE } from './engine/scene.js';
 import { pack, unpack } from './project.js';
 import { PROMPTS, USES, WAYS } from './prompts.js';
 import { EXAMPLES } from './example/examples.js';
 import { take } from './handoff.js';
+import { chat } from './chat.js';
+import { LOOK as FINE, entry } from './engine/detail.js';
+import { carried } from './engine/edit.js';
 
 // The app serves this page at its root. On the website it is in /web/, and there the app on the visitor's own computer does the work.
-const SITE = location.pathname.includes('/web/'), APP = SITE ? 'http://127.0.0.1:8353' : '';
+// HERE: the page comes from this computer, from the app or as a copy of the website, so all of it works.
+const SITE = location.pathname.includes('/web/'), APP = SITE ? 'http://127.0.0.1:8353' : '', HERE = !SITE || location.hostname === 'atoms-3d-converter.localhost';
 
 // The app stops when its last tab is gone. One tab at a time holds the line; when it closes, the next takes over.
 let held = false;
@@ -42,10 +46,10 @@ let ids = 0, keys = 0;
 /**
  * One object. source: the server's name for its picture (null: a finished shape, nothing to build from); photo: Blob; shape: what the engine knows about it, { key, kind, ... }; bytes: the
  * same as a file, for projects; edits: the strokes of Erase and Add dots, oldest first; want: the size asked for, which it takes again when there is room; auto: it follows the size of the
- * crystal; share: how much of the largest size it starts with; plan, frame, laid, no: about the dots on the stage
+ * crystal; share: how much of the largest size it starts with (above 1: with its added parts it would like to be larger than fits); touch: what was retouched on an enhanced object (engine/detail.js; null: a plain conversion), was: its start settings before that, full: how many dots it showed then; plan, frame, laid, no: about the dots on the stage
  */
-const object = (o) => ({ id: ++ids, source: null, name: 'crystal', photo: null, kind: 'relief', cut: true, shape: null, bytes: null, views: [], edits: [], note: '', building: false, turn: 0, want: 0, auto: false, share: 0.95, max: 100,
-  set: same(START), start: same(START), plan: null, frame: null, laid: null, no: null, lit: 0, behind: 0, out: 0, ...o });
+const object = (o) => ({ id: ++ids, source: null, name: 'crystal', photo: null, kind: 'relief', cut: true, shape: null, bytes: null, views: [], edits: [], touch: null, was: null, note: '', building: false, turn: 0, want: 0, auto: false, share: 0.95, max: 100,
+  set: same(START), start: same(START), plan: null, frame: null, laid: null, no: null, lit: 0, behind: 0, out: 0, full: 0, ...o });
 const state = { block: [...CRYSTAL.start], objects: [], over: true, machine: known(stored('machine', {})), status: { solid: false }, check: null, good: false, turn: 0 };      // over: fade what stands behind another object
 let me = object({});                                          // before the first picture: nobody, with the usual settings
 const nobody = () => object({ note: 'The crystal is empty. Add a picture or a saved project with the plus button.' });
@@ -132,19 +136,21 @@ const layersOf = (o) => o.set.layers ?? LAYERS[kindOf(o)], room = (o) => roomOf(
 const stands = (o) => { const r = room(o); return { min: r.min.map((v, k) => v + o.set.at[k]), max: r.max.map((v, k) => v + o.set.at[k]) }; };
 /** The crystal as one word: does it change, new dots or a new check are needed. An object's own wish: wishOf in auto.js. */
 const wishOf = (o) => wishFor(o.set, kindOf(o), state.machine, o.plan?.need);
-const crystal = (list = ready()) => JSON.stringify([state.block, state.machine.wall, list.map((o) => [o.id, o.shape.key, wishOf(o), o.set.at])]);
-const tone = (o) => {
-  const { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, dots, rear } = o.set, round = kindOf(o) === 'solid', p = o.plan;
-  return { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, fill: fillFor(dots), level: p?.level ?? 1, front: p?.front, dense: p?.dense, limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
+const crystal = (list = ready()) => JSON.stringify([state.block, state.machine.wall, list.map((o) => [o.id, o.shape.key, wishOf(o), o.set.at, o.touch && [o.touch, lamp(o)]])]);
+/** The light an object is shown in, as its settings have it. The dots of an enhanced object are chosen for it, so there it asks for a new choice. */
+const lamp = (o) => {
+  const { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, dots, rear } = o.set, round = kindOf(o) === 'solid';
+  return { brightness, contrast, sculpt, light, sharp, texture, folds, dark, bright, fill: fillFor(dots), limb: round ? 0.45 : 0, rear: round && rear ? 0.9 : 0, over: state.over ? 0.85 : 0 };
 };
+const tone = (o) => ({ ...lamp(o), level: o.plan?.level ?? 1, front: o.plan?.front, dense: o.plan?.dense });
 const tones = () => Object.fromEntries(ready().map((o) => [o.id, tone(o)]));
-let laidFor = null, layNo = 0, layDone = false;               // the crystal the dots on the stage answer; is it the final set?
+let laidFor = null, layNo = 0, layDone = false, laying = null;      // the crystal the dots on the stage answer; is it the final set? the crystal that is being laid
 const settled = () => layDone && laidFor === crystal();       // the final dots for the present settings are on the stage
 const building = () => state.objects.some((o) => o.building);
 function gate() { $('b-save').disabled = !(state.good && settled() && !building()); $('p-save').disabled = !ready().length || building(); }
 
 /** The size an object starts with in the present crystal. */
-const usualSize = (o) => (o.shape ? Math.max(RANGE.size, Math.round(o.share * largestIn(o.shape, o.start, state.block, state.machine))) : o.start.size);
+const usualSize = (o) => (o.shape ? Math.max(RANGE.size, Math.round(Math.min(1, o.share) * largestIn(o.shape, o.start, state.block, state.machine))) : o.start.size);
 /** Keeps an object inside the safe part of the crystal: smaller if it has to be, then moved. */
 function fitIn(o) {
   if (!o.shape) return;
@@ -168,8 +174,8 @@ lightControls($('light'), stage);
 async function lay({ play = [], draft = true } = {}) {
   const list = ready();
   if (!list.length) { bare(); return; }
-  const no = ++layNo, sent = list.map((o) => ({ id: o.id, shape: o.shape, kind: o.kind, set: same(o.set), edits: o.edits.slice(), plan: o.plan })), block = [...state.block], before = crystal();
-  layDone = false;
+  const no = ++layNo, before = crystal(), sent = list.map((o) => ({ id: o.id, shape: o.shape, kind: o.kind, set: same(o.set), edits: o.edits.slice(), plan: o.plan, touch: o.touch })), block = [...state.block];
+  layDone = false; laying = before;
   safe('wait', 'Laying dots…');
   gate();
   document.body.classList.add('busy');
@@ -199,7 +205,7 @@ async function lay({ play = [], draft = true } = {}) {
     brush.fit();
   };
   try {
-    const objects = sent.map(({ id, shape, set, edits }) => ({ id, shape: shape.key, at: set.at, edits, settings: { size: set.size, depth: set.depth, width: set.width, deep: set.deep, turn: set.turn, dots: set.dots, layers: set.layers } }));
+    const objects = sent.map(({ id, shape, set, edits, touch, ...o }) => ({ id, shape: shape.key, at: set.at, edits, touch, tone: touch && lamp({ ...o, shape, set }), settings: { size: set.size, depth: set.depth, width: set.width, deep: set.deep, turn: set.turn, dots: set.dots, layers: set.layers } }));
     const have = Object.fromEntries(list.map((o) => [o.id, o.no]));
     const r = await engine('lay', { block, machine: state.machine, objects, have, draft: draft && !play.length }, (d) => {
       if (no !== layNo) return;
@@ -214,13 +220,14 @@ async function lay({ play = [], draft = true } = {}) {
     for (const s of sent) { const o = byId(s.id); if (o && (s.edits.length !== o.edits.length || s.edits.some((e, i) => e !== o.edits[i]))) respace(o); }
   } catch (e) { if (no === layNo) { state.good = false; safe('bad', 'The dots could not be laid.'); toast(e.message); } } finally {
     clearTimeout(soon);
+    if (no === layNo) laying = null;
     if (no === layNo) { document.body.classList.remove('busy'); if (shown && !spacing && !building()) unbusy(500); }
     gate();
   }
 }
 /** No object with dots is left: the glass is empty, and whatever is still being laid is not wanted any more. */
 function bare() {
-  layNo++; laidFor = null; layDone = false; state.good = false; state.check = null; state.risks = [];
+  layNo++; laidFor = laying = null; layDone = false; state.good = false; state.check = null; state.risks = [];
   if (brush.mode) pick('');
   stage.only([]);
   stage.setBlock(state.block);
@@ -419,9 +426,10 @@ function waits() { safe('wait', settled() ? 'Release to go on.' : 'Release to sp
 // A step is the whole crystal as it was: cheap, because shapes and strokes are shared, not copied.
 const undone = [], steps = [];
 let now = null;
-const WHOLE = ['id', 'source', 'name', 'photo', 'kind', 'cut', 'shape', 'bytes', 'views', 'note', 'want', 'auto', 'share', 'edits'];
-const picture = () => ({ block: [...state.block], over: state.over, me: me.id, objects: ready().map((o) => ({ ...Object.fromEntries(WHOLE.map((k) => [k, o[k]])), kind: o.shape.kind, set: same(o.set), start: same(o.start) })) });
-const wordOf = (p) => JSON.stringify([p.block, p.over, p.objects.map((o) => [o.id, o.shape.key, o.name, o.want, o.auto, o.set, o.edits.map((e) => e.id)])]);
+const WHOLE = ['id', 'source', 'name', 'photo', 'kind', 'cut', 'shape', 'bytes', 'views', 'note', 'want', 'auto', 'share', 'edits', 'touch', 'was'];
+const copyOf = (o) => ({ ...Object.fromEntries(WHOLE.map((k) => [k, o[k]])), kind: o.shape.kind, set: same(o.set), start: same(o.start) });
+const picture = () => ({ block: [...state.block], over: state.over, me: me.id, objects: ready().map(copyOf) });
+const wordOf = (p) => JSON.stringify([p.block, p.over, p.objects.map((o) => [o.id, o.shape.key, o.name, o.want, o.auto, o.set, o.edits.map((e) => e.id), o.touch])]);
 /** After every change the user has finished. */
 function mark() {
   const next = picture();
@@ -434,6 +442,7 @@ function mark() {
 }
 function step(from, to) {
   if (!from.length || brush.stroke || box.drag) return;
+  talk.stop();
   to.push(now);
   now = from.pop();
   const had = state.objects, list = now.objects.map((s) => Object.assign(had.find((o) => o.id === s.id) ?? object({}), s, { set: same(s.set), start: same(s.start), building: false }));
@@ -452,7 +461,7 @@ function step(from, to) {
 const coming = new Set();
 function shapeIn(buffer) { const key = `s${++keys}`; coming.add(key); return engine('shape', { key, buffer }, null, [buffer]).catch((e) => { coming.delete(key); throw e; }); }
 /** The engine keeps only the shapes that can still be needed. */
-function tidy() { engine('keep', { keys: [...new Set([...coming, ...[...state.objects, ...[...steps, ...undone].flatMap((p) => p.objects)].map((o) => o.shape?.key).filter(Boolean)])] }); }
+function tidy() { trail = trail.filter((t) => state.objects.includes(t.o)); engine('keep', { upTo: keys, keys: [...new Set([...coming, ...[...state.objects, ...trail.map((t) => t.was), ...[...steps, ...undone].flatMap((p) => p.objects)].map((o) => o.shape?.key).filter(Boolean)])] }); }
 
 // ------------------------------------------------------------------------------------------------ the crystal
 const SIDES_OF = [['c-width', 'l-width', 0], ['c-height', 'l-height', 1], ['c-depth', 'l-depth', 2]];
@@ -517,7 +526,7 @@ function paint() {
     e.style.setProperty('--start', Math.min(1, Math.max(0, at(usual))));
     e.parentElement.querySelector('.undo').hidden = !moved(k);
   }
-  $('b-reset').disabled = !Object.keys(DIALS).some(moved) && !s.rear && !state.machine.free && !s.at.some((v, k) => Math.abs(v - me.start.at[k]) > 0.05);
+  $('b-reset').disabled = !Object.keys(DIALS).some(moved) && !me.touch && !s.rear && !state.machine.free && !s.at.some((v, k) => Math.abs(v - me.start.at[k]) > 0.05);
   $('o-size').textContent = mm(s.size);
   $('o-turn').textContent = `${Math.round(s.turn)}°`;
   $('o-near').textContent = `${s.at[2] > 0.05 ? '+' : ''}${mm(s.at[2] || 0)}`;
@@ -547,6 +556,7 @@ function paint() {
   for (const e of [...$('panel').children, ...document.querySelectorAll('#tools .tool'), $('advanced')]) if (!e.matches('.crystal')) e.inert = !state.objects.length;      // nothing there to change
   paintBlock();
   paintTiles();
+  talk.paint();
   const [x, y] = s.light;
   $('pad').style.setProperty('--x', `${50 + x * 42}%`);
   $('pad').style.setProperty('--y', `${50 - y * 42}%`);
@@ -597,6 +607,7 @@ const hold = (on) => { setMachine(clean({ ...state.machine, free: !on })); showM
 $('b-reset').addEventListener('click', () => {
   const m = state.machine, s = safeFor(m);
   if (m.limitXY >= s.limitXY && m.limitZ >= s.limitZ && m.wall >= s.wall) { m.free = false; store('machine', kept(m)); showMachine(); }      // closer gaps typed under Machine are the user's own: they stay
+  plain(me);
   Object.assign(me, { set: same(me.start), auto: state.objects.length === 1, want: usualSize(me) });
   change({});
   mark();
@@ -675,14 +686,20 @@ function place(o, size) {
 }
 // The plus button: two kinds of pictures, each with an example and its prompt. What is changed in a prompt stays until the page is closed.
 for (const [way, [kind, subject]] of Object.entries(WAYS)) $('ask-' + way).value = PROMPTS[kind].replace(/\[.*?\]/, `[${subject}]`);
-$('b-plus').addEventListener('click', () => {
+const offer = () => {
+  if (full()) return;
   $('n-solid').hidden = SITE || state.status.solid;           // the website does not know it before it is linked
+  $('remover').checked = true; paintRemover();                // on again for every new picture
   $('d-add').showModal();
   for (const way of Object.keys(WAYS)) { const e = $('ask-' + way); e.style.minHeight = ''; e.style.minHeight = `${e.scrollHeight + 2}px`; }
-});
+};
+$('b-plus').addEventListener('click', offer);
+/** The background remover for the picture that is added now. Later it is a setting of the object, in the panel. */
+function paintRemover() { $('n-remover').textContent = $('remover').checked ? 'Only the subject goes into the crystal.' : 'The full image goes into the crystal, with its background.'; }
+for (const r of document.querySelectorAll('[name=remover]')) r.addEventListener('change', paintRemover);
 let chosen;
 for (const b of document.querySelectorAll('[data-upload]')) b.addEventListener('click', () => { chosen = b.dataset.upload; $('extra').click(); });
-$('extra').addEventListener('change', (e) => { $('d-add').close(); open([...e.target.files], 'add', chosen); e.target.value = ''; });
+$('extra').addEventListener('change', (e) => { $('d-add').close(); open([...e.target.files], 'add', chosen, $('remover').checked); e.target.value = ''; });
 for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('click', () => copy($('ask-' + b.dataset.copy)));
 for (const b of document.querySelectorAll('[data-more]')) b.addEventListener('click', () => { $('d-add').close(); example(b.dataset.more, true); });
 $('more-load').addEventListener('click', () => { $('d-add').close(); if (!full()) pickFile('add'); });
@@ -701,8 +718,8 @@ $('more-copy').addEventListener('click', () => {
 const isPicture = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|tiff?|gif)$/i.test(f.name || ''), isProject = (f) => /\.(atoms|json)$/i.test(f.name || '');
 /** Something is in the crystal already: where does the new one go? 'add', 'new' or null. */
 const whereTo = () => ask('Where should this picture go?', 'Add it as one more object, or start again with only this picture.', [['Add to this crystal', 'add'], ['Start a new crystal', 'new']]);
-/** One picture, or several of the same subject: the first is the front. how: 'add', 'new', or not said. way: 'relief' or 'solid', or not said: then the picture decides. */
-async function open(files, how, way) {
+/** One picture, or several of the same subject: the first is the front. how: 'add', 'new', or not said. way: 'relief' or 'solid', or not said: then the picture decides. cut: take the background away */
+async function open(files, how, way, cut = true) {
   const [file, ...sides] = files instanceof File ? [files] : [...(files || [])];
   if (!file) return;
   if (isProject(file)) { load(file, how); return; }
@@ -717,7 +734,7 @@ async function open(files, how, way) {
     const p = await (await api('/api/picture', file, true)).json();
     for (const f of sides.slice(0, 5)) await api('/api/view/' + p.id, f, true);
     if (turn !== state.turn) return;
-    const o = object({ source: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), photo: await small(file) });
+    const o = object({ source: p.id, name: (file.name || 'crystal').replace(/\.[^.]+$/, ''), photo: await small(file), cut });
     enter(o, how);
     await build(o, true, way);
   } catch (e) { if (turn === state.turn) { busy(''); toast(e.message); } }
@@ -741,7 +758,7 @@ function enter(o, how) {
     state.objects = []; laidFor = null; layNo++; layDone = false; state.good = false;
     document.body.classList.remove('empty', 'busy');
     document.body.classList.add('ready');
-    for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'objects', 'tools']) $(k).hidden = false;
+    for (const k of ['panel', 'advanced', 'gauge', 'b-new', 'objects', 'tools', 'b-chat']) $(k).hidden = false;
     $('drop').hidden = true;
     pick('');
     stage.only([]);
@@ -802,9 +819,10 @@ async function build(o, first = false, way) {
     } while (j.state === 'running');
     if (j.state === 'failed') throw new Error(j.error);
     tell('Reading the shape', 1);
-    const buffer = await (await api(j.shape)).arrayBuffer();
+    const buffer = await (await api(j.shape)).arrayBuffer(), added = o.shape?.built?.length;
     if (!wanted() || !await shapeOf(o, buffer)) return;
     if (o.edits.length) { o.edits = []; paintTools(); toast('This is a new shape, so what you drew by hand is gone.', true); }
+    if (o.touch) { plain(o); toast(`This is a new shape${added ? ', without the parts that were added' : ''}. Enhance it again in AI Chat.`, true); }
     if (first) { Object.assign(o.set, fromPicture(o.shape.facts)); o.start = same(o.set); }
     dress(o);
     if (o.kind === 'solid') o.note = '';
@@ -833,9 +851,95 @@ function dress(o) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ enhanced objects and the AI Chat
+/** An enhanced object starts from the picture's own light; its sliders go on from there. */
+function fine(o, list) {
+  if (!o.touch) { o.full = o.lit; o.was = Object.fromEntries(Object.keys(FINE.relief).map((k) => [k, o.start[k]])); Object.assign(o.start, FINE[o.shape.kind]); Object.assign(o.set, FINE[o.shape.kind]); }
+  o.touch = list;
+}
+/** Back to the plain conversion, with the light it had at its start. */
+function plain(o) {
+  if (!o.touch) return;
+  Object.assign(o.start, o.was); Object.assign(o.set, o.was);
+  o.touch = o.was = null;
+}
+/** Until the dots for the present settings are on the stage and checked. */
+async function done(o) {
+  if (laying !== crystal()) await change({});
+  for (let n = 0; !settled(); n++) { if (!state.objects.includes(o) || n > 600) throw new Error('The dots could not be laid.'); await sleep(100); }
+}
+/** A shape that was built from this object's own (engine/build.js) takes its place. The figure stays where it was and as large, unless all of it together no longer fits. */
+function rework(o, shape, bytes, { grow, deep, ...moved }) {
+  const home = String(o.set.at) === String(o.start.at), s = o.set, [x, y, z] = s.at, [a, b] = RANGE.depth;
+  Object.assign(o, { shape, bytes, edits: o.edits.map((e) => carried(e, moved)), want: o.want * grow, share: o.share * grow, plan: null, frame: null, laid: null });
+  if (shape.kind === 'relief') for (const v of [s, o.start]) v.depth = Math.min(b, Math.max(a, v.depth * deep));
+  fitIn(o);
+  const mm = s.size / shape.across, [c, i] = turner(s.turn), [dx, dy, dz] = moved.off.map((v, k) => v * mm * [s.width, 1, shape.kind === 'solid' ? s.deep : 1][k]);
+  s.at = seat(room(o), [x + dx * c + dz * i, y + dy, z + dz * c - dx * i], safeIn());
+  if (home) o.start.at = [...s.at];
+}
+/** What the AI changed, step by step, so that it can take its own steps back: { o, was: the object before, is: in one word, after }. A change by the user in between ends the list. */
+let trail = [];
+const wordFor = (o) => JSON.stringify([o.shape.key, o.set, o.edits.map((e) => e.id), o.touch]);
+async function tried(o, does) {
+  if (o !== me) choose(o, box.on);
+  if (trail.length && (trail.at(-1).o !== o || trail.at(-1).is !== wordFor(o))) trail = [];
+  const was = copyOf(o), before = wordFor(o);
+  try { return await does(); } finally {
+    if (state.objects.includes(o) && wordFor(o) !== before) trail.push({ o, was, is: wordFor(o) });
+    while (trail.length > 40 || new Set(trail.map((t) => t.was.shape)).size > 12) trail.shift();      // shapes are large
+  }
+}
+const talk = chat({
+  api, offer, mark: () => mark(), me: () => me, good: () => state.good, start: (o) => o.start, done,
+  alive: (o) => state.objects.includes(o) && Boolean(o.shape),
+  facts: (o) => `The figure: "${o.name}", a ${o.shape.kind === 'solid' ? 'full 3D figure' : 'photo relief, seen from its front'}, ${dims(o.shape, o.set).map(mm).join(' x ')} mm (at most ${mm(o.max)} mm on its longest side) in a crystal of ${state.block.map(mm).join(' x ')} mm. ${o.lit.toLocaleString('en')} dots. ${o.touch ? `Enhanced already, with ${o.touch.length - 1} areas and lines.` : 'A plain conversion so far: your first retouch turns it into an enhanced one, with body everywhere and the fades and fine lines of the picture.'}${o.shape.built?.length ? ` Parts added so far: ${o.shape.built.join(', ')}.` : ''} Sliders: dots ${Math.round(o.set.dots * 100)}, contrast ${Math.round(o.set.contrast * 100)}, lamp ${Math.round(o.set.sculpt * 100)}, brightness ${Math.round(o.set.brightness * 100)}, layers ${layersOf(o)}.`,
+  touch: (o, list) => tried(o, async () => { if (list) fine(o, list); else plain(o); paint(); await done(o); }),
+  set: (o, patch) => tried(o, async () => {
+    if ('size' in patch) Object.assign(o, { want: patch.size, auto: false });
+    Object.assign(o.set, tame({ ...o.set, ...patch }, o.set));
+    paint();
+    await done(o);
+  }),
+  /** Adds to the figure, or changes a piece of it. The new shape is there at once; its dots are laid meanwhile. */
+  build: (o, tool, args) => tried(o, async () => {
+    const from = o.shape, to = `s${++keys}`;
+    coming.add(to);
+    try {
+      const r = await engine('build', { shape: from.key, to, tool, args, depth: o.set.depth });
+      if (!state.objects.includes(o) || o.shape !== from) throw new Error('The figure was changed meanwhile. Look at it again.');
+      rework(o, r.shape, r.bytes, r.change);
+      paint();
+      lay();
+      return r;
+    } finally { coming.delete(to); }
+  }),
+  /** Takes back the AI's own last steps. -> how many */
+  undo(o, steps) {
+    let n = 0;
+    for (; n < steps && trail.at(-1)?.o === o && trail.at(-1).is === wordFor(o); n++) {
+      const { was } = trail.pop(), other = was.shape !== o.shape;
+      Object.assign(o, was, { set: same(was.set), start: same(was.start) }, other ? { plan: null, frame: null, laid: null } : {});
+    }
+    if (n) { fitIn(o); paint(); lay(); }
+    return n;
+  },
+  /** The figure from any side: its surface, or its dots. ways: view.js */
+  async view(o, ways, dots) {
+    if (dots && !settled()) await done(o);
+    const r = await engine('view', { shape: o.shape.key, depth: o.set.depth, ways, ...(dots ? { object: o.id, tones: tones() } : {}) });
+    if (!r.pictures) throw new Error('There are no dots to look at yet.');
+    return r.pictures;
+  },
+  async look(o, how) { if (!settled()) await done(o); const r = await engine('look', { object: o.id, tones: tones(), ...how }); if (!r.W) throw new Error('There are no dots to look at yet.'); return r; },
+  opened: (on) => { document.body.classList.toggle('talks', on); if (on && HERE) connect(); },      // an AI may have been connected since
+});
+
 /** Several views were found, or full 3D was asked for: the relief of the front is there at once, the full 3D shape follows by itself. go: false if a relief was asked for. */
 function allRound(o, go = true) {
-  const many = o.views.length > 1, found = many ? `Found these views: ${o.views.map((v) => SIDES[v].toLowerCase()).join(', ')}.` : 'Found one view only.', can = many ? state.status.views : state.status.solid;
+  const many = o.views.length > 1; let found = many ? `Found these views: ${o.views.map((v) => SIDES[v].toLowerCase()).join(', ')}.` : 'Found one view only.';
+  const can = many ? state.status.views : state.status.solid;
+  if (go && can && !o.cut) found = 'The full image is used.';
   if (!can || !go) { o.note = `${found} This relief uses the front. For full 3D${many ? ' from all of them' : ''}, ${can ? 'choose Full 3D' : "run ./setup.sh --full3d in the app's folder"}.`; paint(); return; }
   o.note = `${found} Building full 3D ${many ? 'from them' : 'from it'} now, which takes a few minutes.${many ? '' : ' The sides it cannot see are a guess: a side and a back picture make them true.'} For the front relief, choose Photo relief.`;
   o.kind = 'solid';
@@ -906,6 +1010,7 @@ async function connect() {
     const r = await fetch(APP + '/api/status');
     if (!r.ok) return false;
     state.status = await r.json();
+    talk.use(HERE ? state.status.chat : '');
   } catch { return false; }
   holdOn();
   if (SITE) store('linked', true);
@@ -954,7 +1059,7 @@ function given(files, spot) {
   const adds = $('d-add').open;
   if (!files.length || (!adds && document.querySelector('dialog:modal'))) return;
   if (adds) $('d-add').close();
-  open(files, adds ? 'add' : undefined, adds ? spot.closest?.('[data-way]')?.dataset.way : undefined);
+  open(files, adds ? 'add' : undefined, adds ? spot.closest?.('[data-way]')?.dataset.way : undefined, adds ? $('remover').checked : true);
 }
 addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); given([...e.dataTransfer.files], e.target); });
 addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].slice(0, 1); if (f.length) { e.preventDefault(); given(f, e.target); } });
@@ -1026,8 +1131,8 @@ $('p-save').addEventListener('click', async () => {
   busy('Saving the project', 0.5);
   try {
     const objects = await Promise.all(ready().map(async (o) => ({ name: o.name, kind: o.shape.kind, bytes: o.bytes, photo: o.photo && new Uint8Array(await o.photo.arrayBuffer()), photoType: o.photo?.type,
-      set: o.set, start: o.start, want: o.want, auto: o.auto, share: o.share, edits: o.edits })));
-    download(await pack({ app: APP_NAME, version: 1, block: state.block, over: state.over, me: ready().indexOf(me), objects }), `${fileName()}.atoms`);
+      set: o.set, start: o.start, want: o.want, auto: o.auto, share: o.share, edits: o.edits, touch: o.touch, was: o.was })));
+    download(await pack({ app: APP_NAME, version: ready().some((o) => o.shape.built) ? 2 : 1, block: state.block, over: state.over, me: ready().indexOf(me), objects }), `${fileName()}.atoms`);
   } catch (e) { toast(e.message); }
   unbusy(500);
 });
@@ -1056,6 +1161,11 @@ function tame(raw, base) {
   for (const [k, n, most] of [['light', 2, 0.98], ['at', 3, CRYSTAL.most]]) if (Array.isArray(raw?.[k]) && raw[k].length === n && raw[k].every((v) => Math.abs(v) <= most)) s[k] = [...raw[k]];
   return s;
 }
+/** What a project says about an enhanced object: the list, if every entry of it makes sense. */
+function touched(raw, start) {
+  if (!Array.isArray(raw.touch) || !raw.touch.length) return {};
+  try { return { touch: raw.touch.slice(0, 400).map(entry), was: Object.fromEntries(Object.keys(FINE.relief).map((k) => [k, tame(raw.was, start)[k]])) }; } catch { return {}; }
+}
 async function openProject(file, how) {
   if (!state.objects.length) how = 'new';
   how ??= await ask('Where should this project go?', 'Add its objects to the crystal you have now, or open it in place of that crystal.', [['Add to this crystal', 'add'], ['Open it instead', 'new']]);
@@ -1063,7 +1173,7 @@ async function openProject(file, how) {
   busy('Opening the project', 0.2);
   const p = await unpack(file), list = Array.isArray(p.objects) ? p.objects.slice(0, MOST) : [];
   if (p.app !== APP_NAME || !list.length || !list.every((o) => o.bytes instanceof Uint8Array)) throw new Error('This is not a project file of this app.');
-  if (p.version !== 1) throw new Error('This project was made with a newer version of the app.');
+  if (![1, 2].includes(p.version)) throw new Error('This project was made with a newer version of the app.');
   state.turn++;
   const sides = Array.isArray(p.block) && p.block.length === 3 && p.block.every((v) => v > 0) ? p.block : CRYSTAL.start, shapes = new Map(), made = [];
   for (const [i, raw] of list.entries()) {                    // the shapes first: a broken file changes nothing. A project from before Sharpness was there keeps its look
@@ -1071,7 +1181,7 @@ async function openProject(file, how) {
     const shape = shapes.get(raw.bytes), start = tame(raw.start, { ...START, sharp: 0 }), edits = Array.isArray(raw.edits) ? raw.edits.filter((e) => e?.near) : [];
     strokesFrom(Math.max(0, ...edits.map((e) => e.id || 0)));
     made.push(object({ name: String(raw.name ?? 'object').slice(0, 120), photo: raw.photo instanceof Uint8Array ? new Blob([raw.photo], { type: /^image\/[\w.+-]+$/.test(raw.photoType) ? raw.photoType : 'image/webp' }) : null, kind: shape.kind, shape, bytes: raw.bytes, start,
-      set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 1 ? raw.share : 0.5, edits }));
+      set: tame(raw.set, start), want: Number.isFinite(raw.want) ? raw.want : 40, auto: Boolean(raw.auto) && list.length === 1, share: raw.share > 0 && raw.share <= 100 ? raw.share : 0.5, edits, ...touched(raw, start) }));
     busy('Opening the project', 0.2 + (0.6 * (i + 1)) / list.length);
   }
   if (how === 'add') { for (const s of shapes.values()) coming.delete(s.key); await join(made); return; }
@@ -1233,9 +1343,9 @@ stage.setBlock([60, 80, 50], true);
 stage.setTone({ brightness: 0.3, contrast: 0, sculpt: 0, light: [0, 0] });
 stage.setDots(atom(), true);
 stage.idle = true;
-if (SITE) $('how').textContent = 'or drop it anywhere, or paste it. The app on your computer converts it: the picture is not sent to this website.';
+if (!HERE) $('how').textContent = 'or drop it anywhere, or paste it. The app on your computer converts it: the picture is not sent to this website.';
 if (!SITE) connect().then((ok) => { if (!ok) toast('The app on this computer is not answering. Start it again.'); });
 take().then((files) => {
   if (files.length) open(files);                              // chosen on the home page
-  else if (SITE && stored('linked', false)) connect();        // it worked before: have the app's abilities ready
+  else if (SITE && (HERE || stored('linked', false))) connect();        // have the app's abilities ready
 });

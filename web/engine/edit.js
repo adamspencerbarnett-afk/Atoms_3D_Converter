@@ -110,6 +110,12 @@ export function finish(s, path) {
   return { ...s, path, near: { u0, v0, cell, w: W, h: H, i0, j0, z: out } };
 }
 
+/** A stroke, for a figure that something was added to or cut from: what it touched before, it touches again. off: how far the middle of the figure moved; was, now: its measures before and after, all in the same units */
+export function carried(stroke, { off, was, now }) {
+  const { frame, view } = stroke, mm = frame.extent.map((v, k) => v / was[k]), [x, y, z] = off.map((v, k) => v * mm[k]), [c, s] = turner(frame.turn), [ex, ey, ez] = view.eye;
+  return { ...stroke, frame: { ...frame, extent: mm.map((v, k) => v * now[k]) }, view: { ...view, eye: [ex - c * x - s * z, ey - y, ez - c * z + s * x] } };
+}
+
 /** One stroke on a set of dots: changes `dots.edit`. now: { extent, shift, turn }. -> what `undo` needs */
 export function draw(dots, stroke, now) {
   const picks = touched(stroke, stroke.path, dots, now), pairs = new Uint8Array(picks.length * 2);

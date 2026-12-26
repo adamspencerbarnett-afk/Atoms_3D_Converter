@@ -2,17 +2,19 @@
 """The local server: gives the page its files, runs the picture jobs. Standard library only.
 
 It answers this computer only (127.0.0.1), and only its own page and its own website (SITES), which then works with the app
-on the visitor's computer: the Host must be ours (no DNS tricks), and every POST needs one of these Origins and an X-Atoms
+on the visitor's computer, or a copy of that website on this computer (LOCAL), where everything works: the Host must be ours (no DNS tricks), and every POST needs one of these Origins and an X-Atoms
 header, which another website cannot send without permission it will not get.
 """
 import argparse
 import fcntl
 import json
 import mimetypes
+import os
 import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -26,16 +28,17 @@ from urllib.parse import unquote, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import pictures, solid, views
+from . import chat, pictures, solid, views
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 WORK = solid.HOME / "work"
 KEEP = 20                                   # pictures kept while the app runs; none are kept after it stops
-MAX_PICTURE, MAX_JSON = 60_000_000, 100_000
+MAX_PICTURE, MAX_LOOK, MAX_JSON = 60_000_000, 4_000_000, 100_000
 ID = re.compile(r"[0-9a-f]{16}")
 CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 SITES = {"https://adamspencerbarnett-afk.github.io"}        # websites that may use this app; --site adds one
+LOCAL = re.compile(r"http://atoms-3d-converter\.localhost(:\d{1,5})?")      # the website served on this computer: names in .localhost never lead anywhere else
 GRACE, LOST, AWAY = 5, 60, 15                         # seconds the app waits after the last tab said goodbye, or just vanished; AWAY: vanished from the website, whose goodbye browsers drop
 jobs: dict[str, dict] = {}
 gpu = threading.Lock()                      # one heavy job at a time
@@ -88,13 +91,9 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
                 job["busy"] = True
                 if job.get("dropped"):
                     raise solid.SolidError("Stopped.")
-                tell("Finding the subject", 0.05)
+                tell("Finding the subject" if cut else "Reading the picture", 0.05)
                 out = file()                                        # the views this shape is made from
-                if kind == "relief" and not cut:
-                    img = Image.open(d / "picture.png")
-                    seen = {"front": (img, pictures.subject(img, False))}
-                else:
-                    seen = views.cut(d, ("front",) if kind == "relief" else views.SIDES)
+                seen = (views.cut if cut else views.whole)(d, ("front",) if kind == "relief" else views.SIDES)
                 head = {"views": views.public(d)["sides"]}
                 if kind == "relief":
                     tell("Reading the depth", 0.45)
@@ -195,8 +194,13 @@ class Handler(BaseHTTPRequestHandler):
     def allow(self) -> None:
         """Lets our own website, and no other, read the answer."""
         self.send_header("Vary", "Origin")
-        if self.headers.get("Origin") in SITES and self.path.startswith("/api/"):
+        if self.site() and self.path.startswith("/api/"):
             self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+
+    def site(self) -> str:
+        """The website this request comes from, if it is one that may use the app."""
+        origin = self.headers.get("Origin") or ""
+        return origin if origin in SITES or LOCAL.fullmatch(origin) else ""
 
     def ours(self) -> set[str]:
         port = self.server.server_address[1]
@@ -206,8 +210,14 @@ class Handler(BaseHTTPRequestHandler):
         ours = self.ours()
         if self.headers.get("Host") not in ours:
             raise Refused(403, "Open the app at its own address.")
+        if self.path.startswith("/mcp/"):                           # the AI program that the app started; a web page always sends an Origin
+            if not post or self.headers.get("Origin") or not chat.now or not secrets.compare_digest(self.path[5:].encode(), chat.now.secret.encode()):
+                raise Refused(403, "Only the AI that this app started can do this.")
+            return
+        if self.path.startswith("/api/chat") and self.site() and not LOCAL.fullmatch(self.site()):
+            raise Refused(403, "AI Chat works on this computer's own page only.")
         marked = self.headers.get("X-Atoms") == "1" or self.path == "/api/bye"      # a closing tab cannot send the mark
-        if post and (self.headers.get("Origin") not in {"http://" + h for h in ours} | SITES or not marked):
+        if post and (not (self.site() or self.headers.get("Origin") in {"http://" + h for h in ours}) or not marked):
             raise Refused(403, "Only the app's own page can do this.")
 
     def body(self, limit: int) -> bytes:
@@ -219,9 +229,9 @@ class Handler(BaseHTTPRequestHandler):
             raise Refused(413, f"This file is too large. The limit is {limit // 1_000_000} MB.")
         return self.rfile.read(n)
 
-    def json_body(self) -> dict:
+    def json_body(self, limit: int = MAX_JSON) -> dict:
         try:
-            d = json.loads(self.body(MAX_JSON))
+            d = json.loads(self.body(limit))
         except ValueError:
             d = None
         if not isinstance(d, dict):
@@ -232,6 +242,11 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(v, str) or not ID.fullmatch(v) or not (WORK / v / "picture.png").exists():
             raise Refused(404, "This picture is no longer here. Add it again.")
         return v
+
+    def talk(self, tid: str) -> chat.Talk:
+        if not chat.now or chat.now.id != tid:
+            raise Refused(404, "This conversation is over.")
+        return chat.now
 
     def answer(self, post: bool) -> None:
         try:
@@ -262,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         """The browser asks first whether our website may send a picture here."""
-        good = self.headers.get("Host") in self.ours() and self.headers.get("Origin") in SITES and self.path.startswith("/api/")
+        good = self.headers.get("Host") in self.ours() and self.site() and self.path.startswith("/api/")
         self.send_response(204 if good else 403)
         self.allow()
         if good:
@@ -288,13 +303,15 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
         finally:
-            tabs.go(AWAY if self.headers.get("Origin") in SITES else LOST)
+            tabs.go(AWAY if self.site() else LOST)
 
     def get(self, path: str) -> None:
         if path == "/api/tab":
             return self.hold()
         if path == "/api/status":
-            return self.send({"solid": solid.ready(), "views": solid.ready_views()})
+            return self.send({"solid": solid.ready(), "views": solid.ready_views(), "chat": (chat.connected() or {}).get("name", "")})
+        if m := re.fullmatch(r"/api/chat/([0-9a-f]{16})/(\d{1,5})", path):    # what the AI did since event n
+            return self.send({"events": self.talk(m[1]).after(int(m[2]))})
         if m := re.fullmatch(r"/api/job/([0-9a-f]{16})", path):
             job = jobs.get(m[1])
             if not job:
@@ -333,6 +350,23 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(400, "Unknown kind of shape.")
             keep = d.get("keep")
             return self.send({"job": start_job(self.picture_id(d.get("id")), kind, bool(d.get("cut", True)), keep if isinstance(keep, list) else ())})
+        if path.startswith("/mcp/"):
+            r = chat.now.mcp(self.json_body())
+            return self.send(r) if r else self.send(b"", code=202)
+        if path == "/api/chat":
+            text = self.json_body().get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise Refused(400, "There is nothing to say yet.")
+            if not chat.connected():
+                raise Refused(409, "No AI is connected yet. docs/AI.md in the app's folder says how.")
+            return self.send({"id": chat.start(text, f"http://127.0.0.1:{self.server.server_address[1]}", WORK)})
+        if m := re.fullmatch(r"/api/chat/([0-9a-f]{16})/(stop|[0-9a-f]{8})", path):
+            talk, d = self.talk(m[1]), self.json_body(MAX_LOOK)
+            if m[2] == "stop":
+                talk.stop()
+            else:
+                talk.answer(m[2], d)
+            return self.send({})
         raise Refused(404, "Not found.")
 
 
@@ -357,10 +391,22 @@ def forget() -> None:
 def running(url: str) -> bool:
     """Is it this app that already holds the port?"""
     try:
-        with urllib.request.urlopen(url, timeout=3) as r:
+        with urllib.request.urlopen(url, timeout=20) as r:               # it may have to wake up first (woken)
             return b"<title>Atoms 3d Converter</title>" in r.read(4000)
     except (OSError, ValueError):
         return False
+
+
+def woken() -> ThreadingHTTPServer | None:
+    """Started by Linux because somebody asked at the app's address (setup.sh --autostart): the open door is handed over."""
+    if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        return None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler, bind_and_activate=False)
+    server.socket.close()
+    server.socket = socket.socket(fileno=3)
+    server.server_address = server.socket.getsockname()
+    server.server_name, server.server_port = server.server_address
+    return server
 
 
 def show(url: str) -> None:
@@ -381,7 +427,8 @@ def main() -> None:
             sys.exit("--site needs a full address, such as https://name.github.io")
         SITES.add(f"{u.scheme}://{u.netloc}".lower())
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+        by_itself = woken()
+        server = by_itself or ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     except OSError:
         url = f"http://127.0.0.1:{a.port}"
         if not running(url):
@@ -396,7 +443,9 @@ def main() -> None:
     tidy(lock)                                                      # left over from a crash
     url = f"http://127.0.0.1:{server.server_address[1]}"
     print(f"Atoms 3d Converter: {url}   (it stops when you close its last tab, or this window)", flush=True)
-    if not a.no_browser:
+    if by_itself:
+        tabs.end = time.monotonic() + LOST                          # in case no page follows
+    elif not a.no_browser:
         show(url)
     def leave(*_):                          # a closed terminal or a shutdown: tidy up like Ctrl+C
         raise KeyboardInterrupt
@@ -415,6 +464,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        chat.stop()
         solid.stop()
         tidy(lock)
 

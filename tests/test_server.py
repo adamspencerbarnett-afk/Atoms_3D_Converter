@@ -4,7 +4,11 @@ Run: .venv/bin/python -m pytest -q tests"""
 import http.client
 import io
 import json
+import os
+import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
@@ -147,6 +151,38 @@ def test_a_closed_website_tab_needs_no_goodbye(app, monkeypatch):
     c.close()
     time.sleep(0.7)
     assert server.tabs.over()
+
+
+def test_with_the_background_remover_off_the_full_picture_is_used(app, tmp_path, monkeypatch):
+    def send(a):
+        b = io.BytesIO()
+        Image.fromarray(a).save(b, "PNG")
+        return json.loads(app("POST", "/api/picture", b.getvalue())[1])["id"]
+
+    def nothing(img, cut=True):
+        if cut:
+            raise pictures.PictureError("no subject")
+        return real(img, cut)
+    real, a = pictures.subject, np.full((300, 600, 3), 255, np.uint8)
+    for x in (60, 270, 450):
+        a[30:270, x:x + 90] = 60
+    monkeypatch.setattr(pictures, "subject", lambda img, cut=True: (np.asarray(img.convert("L")) < 128).astype(np.float32) if cut else real(img, cut))
+    sheet = send(a)
+    assert views.whole(tmp_path / sheet, ("front",))["front"][1].all()       # a relief: all of the picture, also of a sheet
+    seen = views.whole(tmp_path / sheet)                                     # full 3D: every view with its own background
+    assert list(seen) == ["front", "left", "back"] and sum(m for _, m in seen.values()).max() == 1 and sum(m for _, m in seen.values()).min() == 1
+    assert np.flatnonzero(seen["left"][1].any(0))[[0, -1]].tolist() == [210, 404] and seen["left"][1][:, 300].all()
+    assert views.whole(tmp_path / sheet, ("front",))["front"][1].all()       # still so once the sheet is known
+    monkeypatch.setattr(pictures, "subject", nothing)
+    plain = send(a[:, :200])
+    assert list(views.whole(tmp_path / plain)) == ["front"] and views.whole(tmp_path / plain)["front"][1].all()
+    job = json.loads(app("POST", "/api/shape", json.dumps({"id": plain, "kind": "relief", "cut": True}))[1])["job"]
+    for _ in range(100):
+        j = json.loads(app("GET", f"/api/job/{job}")[1])
+        if j["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert j["state"] == "failed"                                            # on, it needs a subject
 
 
 def test_sides_of_a_subject(app, tmp_path, monkeypatch):
@@ -367,3 +403,16 @@ def test_the_bar_follows_the_engine():
     assert solid.progress(bars((12, 12), (1, 20)))[0] == "Building the shape"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12)))[0] == "Making the surface"
     assert solid.progress(bars((12, 12), (20, 20), (12, 12), (12, 12))) == ("Closing the surface", 0.95)
+
+
+def test_linux_can_wake_the_app_and_hand_it_its_open_door(tmp_path):
+    """The way of setup.sh --autostart: the first visitor waits at the door until the app is there, and gets the page."""
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        port = door.getsockname()[1]
+        p = subprocess.Popen(["sh", "-c", 'LISTEN_PID=$$ LISTEN_FDS=1 exec "$0" -m atoms.server --no-browser', sys.executable], cwd=server.WEB.parent, env={**os.environ, "ATOMS_HOME": str(tmp_path)},
+                             preexec_fn=lambda: os.dup2(door.fileno(), 3), pass_fds=(3,), stdout=subprocess.DEVNULL)      # noqa: PLW1509
+        try:
+            assert server.running(f"http://127.0.0.1:{port}") and p.poll() is None
+        finally:
+            p.terminate()
+            assert p.wait(10) == 0

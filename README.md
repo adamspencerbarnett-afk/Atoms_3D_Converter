@@ -25,6 +25,10 @@ every dot before it lets you save.
 - Cuts out the subject, reads how deep it is, and picks spacing and layers for you
 - Live controls named after what they do: dot count, contrast, light and shadow, and under **Advanced settings** skin thickness, sharpness,
   clothing and texture, folds and edges, brightness, dark parts, bright parts
+- **Background Remover: Off / On** when you add a picture with **+**. On, only the subject goes into the crystal; off, the full image does. It can be changed later under the sliders
+- **AI Chat**: say what should look better, or press one button. **Quick enhance** gives the figure the picture's own fades and lays hairs and whiskers as fine rows of dots, in seconds and without any AI. With
+  [an AI program of yours connected](docs/AI.md), it compares crystal and picture and reworks eyes, lips, fur or armour place by place, adds a part (an antenna, longer whiskers, a hat) or repairs one (a missing arm). For a whole new object, such as an animal,
+  it asks for a picture. It never places a dot itself, so the safe gaps always hold
 - **Erase** and **Add dots** by hand: zoom in, set the circle's size and how many percent of the dots go or come, and drag over the figure. The safe gaps always hold
 - Every slider shows its default and has a way back to it; a red line shows where dot count stops being safe
 - Turn, zoom, and move with the right mouse button to look at a face, a hand or a foot up close
@@ -34,7 +38,7 @@ every dot before it lets you save.
 - Limits for newer UV lasers and older green ones, set at the closest dots people report as working, for the finest detail. You can turn them off; the app then warns you
 - Opens the shadows of the picture, evens its light and sharpens fine lines before it lays the dots
 - Saves PLY (xTool Studio), STL dots (ComMarker, SeaCAD), DXF dots (older machines) or XYZ, each with a setup sheet
-- Runs on your own computer. Your pictures stay there
+- Runs on your own computer. Your pictures stay there, unless you connect an AI that sends them on; the chat window says so
 
 | Front, side and back in one picture | Full 3D |
 |:---:|:---:|
@@ -93,6 +97,7 @@ cd Atoms_3D_Converter
 - Full 3D needs about 24 GB more and an NVIDIA card with 24 GB: `./setup.sh --full3d`
 - **It stops by itself a few seconds after you close its last browser tab**, and deletes its copies of your pictures. Reloading
   the page is fine. To keep it running: `./run.sh --stay`
+- **Let it start by itself:** `./setup.sh --autostart` (Linux with systemd). The app then wakes up when its page or the website needs it, and still stops after the last tab. `./setup.sh --no-autostart` ends that
 - Other options: `--port 9000` (the website looks for the app on 8353 only), `--no-browser`
 - Only your own computer can reach it, from the app's own page or from [its website](https://adamspencerbarnett-afk.github.io/Atoms_3D_Converter/).
 
@@ -118,6 +123,9 @@ with a double-click does not work: browsers block a page's scripts when it is op
 
 **On any other web host:** upload `index.html`, `home/` and `web/`. There is nothing to build.
 
+**With everything, on your own computer:** serve the folder under the name `atoms-3d-converter.localhost`, on any port, and run `./setup.sh --autostart` once. The page there can do all the app can,
+full 3D and AI Chat included.
+
 The app answers this project's own website only. To use it with your copy, name that copy when you start the app:
 `./run.sh --site https://YOUR-NAME.github.io`
 
@@ -142,7 +150,7 @@ real machine by the developer yet. Reports are welcome in the [issues](https://g
 | `index.html`, `home/` | the home page |
 | `tests/` | `node --test tests/*.test.mjs` and `.venv/bin/python -m pytest -q tests` |
 
-More: [the design](docs/PLAN.md) and [the research behind it](docs/RESEARCH.md).
+More: [the design](docs/PLAN.md), [AI Chat and its tools](docs/AI.md) and [the research behind it](docs/RESEARCH.md).
 
 ## Licence
 Developed by **Adam S. Barnett**. [MIT License](LICENSE): free for anyone to use, change and sell, also commercially. The models

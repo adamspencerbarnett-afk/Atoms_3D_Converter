@@ -3,25 +3,46 @@
 import { parseShape, footprint } from './shape.js';
 import { addMarks } from './marks.js';
 import { pressed, safeFor, past, wishOf, MACHINE } from './auto.js';
-import { checkDots } from './dots.js';
+import { checkDots, insideOf } from './dots.js';
 import { layTogether, checkAside, helpers, alone, rest } from './crew.js';
 import { surfaceOf, ready, settle, compose, placed, GONE, OTHER } from './scene.js';
 import { shown } from './tone.js';
-import { draw, undo } from './edit.js';
+import { raised, prepare, rows, relit, fit } from './detail.js';
+import { look } from './look.js';
+import { build, bytesOf, hollow, lies, rebuilt } from './build.js';
+import { clay, dots as shining } from './view.js';
+import { draw, undo, untouched } from './edit.js';
 import { machineDots, plyFile, spanOf, FILES } from './files.js';
 import { testBlock } from './testblock.js';
 
 const shapes = new Map(), sets = new Map();                   // shapes by their key; the laid dots of each object by its id
 let surface = null, scene = null, wanted = 0, numbers = 0;    // scene: what the crystal holds now
 
-/** One object -> its safe dots around its own middle, without the user's strokes yet. null: a newer wish came in. */
-async function lay({ shape: key, settings }, { machine, block, gap }, id, tell) {
-  const { size, depth, width, deep, turn } = settings, name = JSON.stringify([key, size, depth, width, deep, turn, gap]), stale = () => wanted !== id;
-  if (surface?.name !== name) surface = { name, mesh: surfaceOf(shapes.get(key), settings, gap) };      // kept: another dot count or skin is laid on the same one
-  const { mesh, plan, want } = ready(surface.mesh, settings, block, machine), o = { ...want, onProgress: tell };
+/** A shape with its marks. A built one gets them only now: while an AI builds, most shapes are never laid. */
+function whole(key) { const s = shapes.get(key); return s.mark ? s : addMarks(s); }
+const facts = (key, shape) => { const { kind, box, extent, facts, views } = shape; return { key, kind, box, extent, facts, views, built: shape.made?.extra.map((m) => m.name) ?? null, across: lies(shape).across, foot: footprint(shape) }; };
+/** One object -> its safe dots around its own middle, without the user's strokes yet. null: a newer wish came in. touch, tone: of an enhanced object (detail.js). */
+async function lay({ shape: key, settings, touch, tone }, { machine, block, gap }, id, tell) {
+  const { size, depth, width, deep, turn } = settings, name = JSON.stringify([key, size, depth, width, deep, turn, gap, touch?.filter((e) => e.raise)]), stale = () => wanted !== id;
+  const shape = touch ? raised(whole(key), touch) : whole(key);
+  if (surface?.name !== name) surface = { name, mesh: surfaceOf(shape, settings, gap) };      // kept: another dot count or skin is laid on the same one
+  const { mesh, plan, want } = ready(surface.mesh, settings, block, machine), sides = touch && prepare(shape, touch), o = { ...want, seeds: sides && rows(shape, sides, settings, plan), onProgress: tell };
   let dots;
   try { dots = await layTogether(mesh, o, stale); } catch { alone(); dots = await layTogether(mesh, o, stale); }
-  return dots && !stale() ? { no: ++numbers, shape: key, ...settle(dots, mesh, plan, settings, machine) } : null;
+  if (!dots || stale()) return null;
+  dots = hollow(dots, shape, settings, insideOf);
+  const set = { no: ++numbers, shape: key, word: wordOf(touch), ...settle(dots, mesh, plan, settings, machine) };
+  if (touch) { set.off = relit(dots, shape, sides, settings); set.rank0 = dots.rank.slice(); for (let i = 0; i < dots.count; i++) dots.lum[i] = Math.round(dots.lum[i] * 255) / 255; choose(set, shape, tone); }
+  return set;
+}
+const wordOf = (touch) => JSON.stringify(touch ?? null);
+/** Which dots of an enhanced object show, for the light it has now. The user's strokes come on top again. */
+function choose(set, shape, tone) {
+  set.light = JSON.stringify(tone);
+  fit(set.dots, set.rank0, { ...tone, level: set.plan.level }, { flat: shape.kind !== 'solid', turn: set.frame.turn, own: set.own });
+  set.dots.edit = untouched(set.dots.count); set.done = [];
+  set.off.forEach((v, i) => { if (v) set.dots.edit[i * 2] = 0; });
+  set.no = ++numbers;
 }
 /** Brings a set to the given list of strokes: takes back what is no longer on it, draws what is new. */
 function edit({ dots, done, frame }, strokes) {
@@ -30,7 +51,7 @@ function edit({ dots, done, frame }, strokes) {
   while (done.length > same) undo(dots, done.pop());
   for (const s of strokes.slice(same)) done.push(draw(dots, s, frame));
 }
-const answers = (set, { shape, settings }, machine) => set?.shape === shape && set.wish === wishOf(settings, shapes.get(shape).kind, machine, set.plan.need);
+const answers = (set, { shape, settings, touch }, machine) => set?.shape === shape && set.word === wordOf(touch) && set.wish === wishOf(settings, shapes.get(shape).kind, machine, set.plan.need);
 
 /** The crystal as it is now: every object at its place, dots too near those of another one left out. */
 function together(objects, from, block, machine) {
@@ -50,12 +71,11 @@ async function gaps(now) { const c = await checkAside(gather(now), now.limits), 
 
 const jobs = {
   shape({ key, buffer }) {
-    const shape = addMarks(parseShape(buffer)), { kind, box, extent, facts, views } = shape;
-    shapes.set(key, shape);
-    return { key, kind, box, extent, facts, views, foot: footprint(shape) };
+    shapes.set(key, rebuilt(parseShape(buffer)));
+    return facts(key, whole(key));
   },
-  /** Only these shapes are still in use. */
-  keep({ keys }) { for (const k of shapes.keys()) if (!keys.includes(k)) shapes.delete(k); surface = null; return {}; },
+  /** Only these shapes are still in use. upTo: the newest one the page knew when it asked; a later one may have come in meanwhile. */
+  keep({ keys, upTo }) { for (const k of shapes.keys()) if (!keys.includes(k) && +k.slice(1) <= upTo) shapes.delete(k); surface = null; return {}; },
   /**
    * Everything in the crystal. objects: [{ id, shape: key, settings, at, edits }]; have: { id: number of the set the page already shows }. Only what has changed is laid again:
    * an object that was just moved keeps its dots.
@@ -67,7 +87,7 @@ const jobs = {
     if (draft && todo.length && !helpers()) {                 // slow without helpers: a quick thin version first, the real one right behind it
       const thin = { ...machine, limitXY: machine.limitXY * 2.4, limitZ: machine.limitZ * 2.4 }, quick = new Map(sets);
       for (const o of todo) {
-        const q = await lay({ ...o, settings: { ...o.settings, dots: Math.min(1, o.settings.dots), budget: 300000 } }, { machine: thin, block, gap }, id);
+        const q = await lay({ ...o, touch: null, settings: { ...o.settings, dots: Math.min(1, o.settings.dots), budget: 300000 } }, { machine: thin, block, gap }, id);
         if (!q) return null;
         quick.set(o.id, q);
       }
@@ -78,6 +98,7 @@ const jobs = {
       if (!r) return null;
       sets.set(o.id, r);
     }
+    for (const o of objects) { const set = sets.get(o.id); if (o.touch && set.light !== JSON.stringify(o.tone)) { tell('Matching the light', 0.88); choose(set, shapes.get(o.shape), o.tone); } }
     const now = together(objects, sets, block, machine);
     tell('Checking the gaps', 0.92);
     const check = gaps(now);
@@ -97,6 +118,23 @@ const jobs = {
   },
   /** How many dots the file will have, for each object. */
   count({ tones }) { return { shown: Object.fromEntries((scene?.items ?? []).map((o) => [o.id, tones[o.id] ? shown(o.dots, tones[o.id]).length : 0])) }; },
+  /** What an AI helper sees of one object: its picture and its dots, side by side, and how alike they are (look.js). */
+  look({ object, tones, ...o }) {
+    const set = scene?.items.find((v) => v.id === object);
+    return set ? look(set, shapes.get(set.shape), shown(set.dots, tones[object]), scene.machine, o) : null;
+  },
+  /** Builds on a shape (build.js): a new shape comes out, under the key `to`. */
+  build({ shape, to, tool, args, depth }) {
+    const r = build(shapes.get(shape), tool, args, depth), bytes = bytesOf(r.shape);
+    shapes.set(to, r.shape);
+    return { shape: facts(to, r.shape), bytes, say: r.say, box: r.box, change: r.change };
+  },
+  /** A figure from any side (view.js). ways: [{ from, area, most }]; object: its dots, else its surface */
+  view({ shape, depth, ways, object, tones }) {
+    const set = object && scene?.items.find((v) => v.id === object), on = set && shown(set.dots, tones[object]);
+    if (object && !set) return null;
+    return { pictures: ways.map((w) => (set ? shining(set, shapes.get(set.shape), on, scene.machine, depth, w) : clay(shapes.get(shape), depth, w))) };
+  },
   file({ tones, format }) {
     if (!scene) throw new Error('There are no dots yet.');
     const { block, machine, limits, gaps } = scene, m = machineDots({ xyz: gather(scene, tones) }, null, { beam: machine.beam, block }), out = m.xyz;
@@ -134,7 +172,9 @@ async function run({ id, job, ...data }) {
   try { return (await jobs[job]({ machine: MACHINE, ...data }, id, (step, share) => postMessage({ id, step, share }))) ?? { skipped: true }; } catch (e) { return { error: e.message || String(e) }; }
 }
 let last = Promise.resolve();                                 // one job after another; a newer wish stops the one being laid
+const AT_ONCE = ['build', 'view'];                            // these change nothing that is being laid, so they need not wait for it
 onmessage = ({ data }) => {
+  if (AT_ONCE.includes(data.job) && !data.object) { run(data).then((r) => postMessage({ id: data.id, done: true, ...r }, r.bytes ? [r.bytes.buffer] : [])); return; }
   if (data.job === 'lay') wanted = data.id;
   last = last.then(() => run(data)).then((r) => postMessage({ id: data.id, done: true, ...r }));
 };

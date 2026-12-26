@@ -13,7 +13,7 @@ One screen. The crystal fills it; controls sit around it.
 4. **Add more objects** with **+**, then move, resize, stretch and turn each by its box (section 10).
 5. **Adjust**, if wanted: Size, Width, Depth, Turn, Near/far, Dot count, Contrast, Light and shadow. Under **Advanced settings**: Skin thickness,
    Sharpness, Clothing and texture, Folds and edges, Brightness, Dark parts, Bright parts, Fade the back. Each says in a few words what it does.
-   **Erase** and **Add dots** change single places of the figure by hand.
+   **Erase** and **Add dots** change single places of the figure by hand. **AI Chat** makes fades and fine lines follow the picture, and adds or repairs parts: [AI.md](AI.md).
 6. **Engrave file.** The app checks every dot, shows the result, and only then writes the file and a setup sheet. **Save** and **Load** keep the crystal
    itself as a project.
 
@@ -25,7 +25,7 @@ machine were taken out, because they could contradict it. The crystal always lie
 ## 2. Vendor steps and who does them now
 | Vendor step | Here |
 |---|---|
-| Cut out the background | automatic (BiRefNet) |
+| Cut out the background | automatic (BiRefNet); **Background Remover: Off** under the plus button keeps the full image |
 | Turn the picture into 3D | automatic: *Photo relief* (Depth Anything 3) or *Full 3D* (Pixal3D) |
 | Views of one subject | automatic: a sheet with front, side and back is split, and full 3D uses all of them |
 | Convert to a point cloud | automatic and live (dot engine) |

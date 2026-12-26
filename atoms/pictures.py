@@ -195,7 +195,7 @@ def subject(img: Image.Image, cut: bool = True) -> np.ndarray:
         m = _mask(rgb)
         if (m > 0.5).mean() < 0.004:
             raise PictureError("I could not find a clear subject. Try a picture with one main person, animal or object, "
-                               "or turn off Remove background.")
+                               "or turn the background remover off.")
         box = _box(m > 0.1, 0.1)
         if (box[2] - box[0]) * (box[3] - box[1]) < 0.6 * m.size:       # small in the picture: look again, closer
             m2 = np.zeros_like(m)

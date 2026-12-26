@@ -1,0 +1,997 @@
+[
+ {
+  "name": "look",
+  "description": "See the figure. LIGHT on the left is the light the tools start from (grey), CRYSTAL on the right is the figure made of dots: same place, rulers in sheet units. Without an area: all of it, and beside it ORIGINAL, the picture the user gave, in colour. Also gives four numbers, 0 to 100: `full` (how much light the crystal has here), `empty` (share of the figure here without dots: holes), `fades` and `lines` (how alike the soft shades and the small detail of LIGHT and CRYSTAL are).",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "area": {
+     "type": "object",
+     "description": "The part to look at, close up. Without it: everything.",
+     "properties": {
+      "x": {
+       "type": "number",
+       "minimum": -1000,
+       "maximum": 2000,
+       "description": "left edge"
+      },
+      "y": {
+       "type": "number",
+       "minimum": -1000,
+       "maximum": 2000,
+       "description": "top edge"
+      },
+      "w": {
+       "type": "number",
+       "minimum": 2,
+       "maximum": 3000,
+       "description": "width"
+      },
+      "h": {
+       "type": "number",
+       "minimum": 2,
+       "maximum": 3000,
+       "description": "height"
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "w",
+      "h"
+     ]
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "front",
+      "back"
+     ],
+     "description": "front (usual), or the back of a full 3D figure, seen from behind"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "view",
+  "description": "See the figure from any side, with rulers in x, y and z: for building, and to check the depth. Two sides together give a place all three numbers.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "views": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 4,
+     "description": "front and right if not given",
+     "items": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "front",
+         "back",
+         "left",
+         "right",
+         "top",
+         "bottom"
+        ]
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2,
+        "description": "[turn, tilt] in degrees: from further to the right, from above"
+       }
+      ]
+     }
+    },
+    "area": {
+     "type": "object",
+     "description": "Only what lies in this box, close up. It also lets you look past what is in front",
+     "properties": {
+      "x": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "y": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "z": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      }
+     },
+     "additionalProperties": false
+    },
+    "show": {
+     "type": "string",
+     "enum": [
+      "shape",
+      "crystal"
+     ],
+     "description": "shape (usual): the surface, at once, added parts in orange. crystal: the dots as they will be engraved, slow: once at the end"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "retouch",
+  "description": "Changes the light of the figure or of one area, before the dots are chosen. Amounts not given do nothing. Without an area it sets the whole figure, and takes the place of the last such setting. The dots are laid again, checked, and you get a picture of the result.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "area": {
+     "description": "Where, in sheet units (x to the right, y down; the first figure lies within 0-1000, added parts may reach beyond). A box with an oval in it, or a polygon.",
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "number",
+       "minimum": -1000,
+       "maximum": 2000,
+       "description": "left edge"
+      },
+      "y": {
+       "type": "number",
+       "minimum": -1000,
+       "maximum": 2000,
+       "description": "top edge"
+      },
+      "w": {
+       "type": "number",
+       "minimum": 2,
+       "maximum": 3000,
+       "description": "width"
+      },
+      "h": {
+       "type": "number",
+       "minimum": 2,
+       "maximum": 3000,
+       "description": "height"
+      },
+      "round": {
+       "type": "boolean",
+       "description": "true (usual): the oval inside the box. false: the whole box"
+      },
+      "points": {
+       "type": "array",
+       "minItems": 3,
+       "maxItems": 200,
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "description": "Corners of a polygon [[x, y], ...] instead of a box, for hair, lips, a sleeve."
+      }
+     }
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "front",
+      "back"
+     ],
+     "description": "front (usual), or the back of a full 3D figure, seen from behind"
+    },
+    "only": {
+     "type": "string",
+     "enum": [
+      "light",
+      "dark",
+      "lines"
+     ],
+     "description": "Touch only the light parts, only the dark parts, or only fine lines within the area"
+    },
+    "soft": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "How soft the edge of the area is: 0 hard, 0.4 usual, 1 fades from its middle"
+    },
+    "body": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "How much this part stands out as a solid shape: fills holes and dark or clear parts with dots, and sets dense and thin side by side for its own shapes. The whole figure starts at 1 (full 3D) or 0.5 (photo relief); an area's value takes its place. 0: dark stays empty"
+    },
+    "invert": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Turns the broad light around: what is dark in LIGHT glows, what is bright becomes thinner; fine bright lines stay bright. For clear, dark or black bodies: a glass bell, a bottle, a black cat. Usual 0.5 to 1, with body 1, on that body only"
+    },
+    "light": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 1,
+     "description": "Lighter (more dots) or darker (fewer). 0.15 is visible, 0.4 strong. Darker only for a gap that shows a shape"
+    },
+    "contrast": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 2,
+     "description": "Spreads light and dark apart around the area's own average. 0.2 to 0.6 is usual"
+    },
+    "detail": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 3,
+     "description": "Brings out the picture's small light and dark: lashes, hair, stitches, fur. The whole figure starts at 1; what an area gets comes on top"
+    },
+    "folds": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 3,
+     "description": "Brings out creases and edges of the shape"
+    },
+    "smooth": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Calms noise and blotches: skin, sky, plain cloth"
+    },
+    "lines": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 3,
+     "description": "How eagerly dots are lined up along fine bright lines here. The whole figure starts at 1; an area's value takes its place. 2 to 3 for hair, whiskers, seams; 0 for smooth skin"
+    },
+    "raise": {
+     "type": "number",
+     "minimum": -0.5,
+     "maximum": 0.5,
+     "description": "Photo relief only: brings an area nearer (+) or farther (-), as a share of the whole depth. 0.05 is visible from the side"
+    },
+    "remove": {
+     "type": "boolean",
+     "description": "true: no dots at all here. For leftovers of the background"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "draw_line",
+  "description": "Draws one fine line into the light: a lash, the rim of a lid, the lip line, a strand, a whisker, an edge that got lost. With snap it moves onto the nearest such line of the picture, so rough points are enough. A light line becomes a row of dots, a dark one a clear gap.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "points": {
+     "type": "array",
+     "minItems": 2,
+     "maxItems": 200,
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "description": "[[x, y], ...] in sheet units along the line; a smooth curve goes through them"
+    },
+    "width": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 40,
+     "description": "Sheet units. 1.5 to 2.5 for a hair, 3 to 5 for a lip line"
+    },
+    "light": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 1,
+     "description": "Above 0: a light line. Below 0: a dark one"
+    },
+    "snap": {
+     "type": "boolean",
+     "description": "true (usual): move onto the line of the picture within 8 units. false: exactly here"
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "front",
+      "back"
+     ],
+     "description": "front (usual), or the back of a full 3D figure, seen from behind"
+    }
+   },
+   "required": [
+    "note",
+    "points",
+    "light"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "settings",
+  "description": "Moves the page's own sliders for this figure, in the page's own numbers. Only for the whole figure's look or size. Give only what should change.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "dots": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100,
+     "description": "Dot count: 50 is usual, 100 is all the safe gaps have room for"
+    },
+    "contrast": {
+     "type": "number",
+     "minimum": -200,
+     "maximum": 500,
+     "description": "Contrast: 0 is the picture's own"
+    },
+    "lamp": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 200,
+     "description": "Light and shadow: how strongly a lamp shapes the figure"
+    },
+    "lamp_from": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "minimum": -0.95,
+      "maximum": 0.95
+     },
+     "minItems": 2,
+     "maxItems": 2,
+     "description": "Where the lamp stands: [x, y], left -1 to right 1, below -1 to above 1"
+    },
+    "brightness": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "description": "Brightness of everything"
+    },
+    "dark_parts": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "description": "More (+) or fewer (-) dots in dark parts"
+    },
+    "bright_parts": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100,
+     "description": "More (+) or fewer (-) dots in bright parts"
+    },
+    "layers": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10,
+     "description": "Skin thickness in layers: 2 is usual, 3 is whiter and softer"
+    },
+    "size_mm": {
+     "type": "number",
+     "minimum": 8,
+     "maximum": 300,
+     "description": "Longest side in mm. Larger shows more detail; the crystal limits it"
+    },
+    "depth": {
+     "type": "number",
+     "minimum": 5,
+     "maximum": 200,
+     "description": "Depth, front to back, in percent of its start"
+    },
+    "width": {
+     "type": "number",
+     "minimum": 50,
+     "maximum": 200,
+     "description": "Width in percent of the true width"
+    },
+    "turn": {
+     "type": "number",
+     "minimum": -180,
+     "maximum": 180,
+     "description": "Which way it faces, degrees"
+    },
+    "fade_back": {
+     "type": "boolean",
+     "description": "Full 3D only: thins what the front hides. Clearer from the front, weaker from behind: only if the user looks at it from one side"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "add",
+  "description": "Adds new parts to the figure: 1 to 60 shapes in one go. The surface of the changed place comes back at once, from the front and from the right.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "shapes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "kind",
+       "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "tube",
+         "ball",
+         "ring",
+         "plate"
+        ],
+        "description": "tube: a round bar along points; also cones, horns, vases. ball: also an egg. ring. plate: a flat or bulging piece with any outline"
+       },
+       "name": {
+        "type": "string",
+        "description": "A plain name, such as \"antenna\""
+       },
+       "light": {
+        "description": "How bright, 0 to 1 (0.7 if not given). tube: also a list from start to end",
+        "anyOf": [
+         {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "number",
+           "minimum": 0,
+           "maximum": 1
+          },
+          "minItems": 1,
+          "maxItems": 200
+         }
+        ]
+       },
+       "points": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        },
+        "minItems": 2,
+        "maxItems": 200,
+        "description": "tube: [[x, y, z], ...], a smooth curve goes through them"
+       },
+       "radius": {
+        "description": "tube: one number, or a list from start to end. ball: one number or [x, y, z]. ring: from its middle to the middle of its bar",
+        "anyOf": [
+         {
+          "type": "number",
+          "minimum": 0.6,
+          "maximum": 600
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "number",
+           "minimum": 0.6,
+           "maximum": 600
+          },
+          "minItems": 1,
+          "maxItems": 200
+         }
+        ]
+       },
+       "sharp": {
+        "type": "boolean",
+        "description": "tube: true: straight pieces between the points"
+       },
+       "closed": {
+        "type": "boolean",
+        "description": "tube: true: a loop"
+       },
+       "sides": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 12,
+        "description": "tube: with corners instead of round: 4 is a square bar"
+       },
+       "flat": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 1,
+        "description": "tube: flattened to this share, for a ribbon or a leaf"
+       },
+       "attach": {
+        "type": "string",
+        "enum": [
+         "start",
+         "end",
+         "both"
+        ],
+        "description": "tube: puts this end onto the surface of the figure at its x and y, and finds z for you"
+       },
+       "at": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "ball, ring: its middle"
+       },
+       "turn": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "ball: degrees round x, y, z"
+       },
+       "bar": {
+        "type": "number",
+        "minimum": 0.6,
+        "maximum": 300,
+        "description": "ring: radius of its bar"
+       },
+       "facing": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "ring: the direction its hole looks to, [0, 0, 1] is to the viewer"
+       },
+       "outline": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 3,
+         "maxItems": 3
+        },
+        "minItems": 3,
+        "maxItems": 200,
+        "description": "plate: its corners [[x, y, z], ...] in order"
+       },
+       "thick": {
+        "type": "number",
+        "minimum": 2,
+        "maximum": 300,
+        "description": "plate: how thick"
+       },
+       "bulge": {
+        "type": "number",
+        "minimum": -500,
+        "maximum": 500,
+        "description": "plate: how far its middle stands out to the viewer"
+       },
+       "round": {
+        "type": "boolean",
+        "description": "plate: false: sharp corners"
+       },
+       "mirror": {
+        "type": "number",
+        "description": "Also adds its mirror image, left-right about this x"
+       }
+      }
+     },
+     "minItems": 1,
+     "maxItems": 60
+    }
+   },
+   "required": [
+    "note",
+    "shapes"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "copy",
+  "description": "Copies a piece of the figure (region) or an added part, then mirrors, turns, scales and moves the copy. Cut ends are closed. Best for a missing arm, ear or wheel.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "name": {
+     "type": "string",
+     "description": "A name for the copy"
+    },
+    "region": {
+     "type": "object",
+     "description": "A box around a piece of the figure. A side you leave out is not limited. Full 3D figures only.",
+     "properties": {
+      "x": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "y": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "z": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "near": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3,
+       "description": "Take only the connected piece in the box that is nearest to this point [x, y, z]"
+      }
+     },
+     "additionalProperties": false
+    },
+    "part": {
+     "type": "string",
+     "description": "The name of a part that was added, instead of region"
+    },
+    "mirror": {
+     "type": "number",
+     "description": "Flip it left-right about this x, before the rest"
+    },
+    "move": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "[dx, dy, dz], y down"
+    },
+    "turn": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "Degrees round the axes [x, y, z]. Round z, above 0: anticlockwise as seen from the front. Round x: its top tips towards the viewer. Round y: its front turns to the right"
+    },
+    "scale": {
+     "description": "One number, or [x, y, z]",
+     "anyOf": [
+      {
+       "type": "number",
+       "minimum": 0.05,
+       "maximum": 20
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 20
+       },
+       "minItems": 1,
+       "maxItems": 200
+      }
+     ]
+    },
+    "about": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The point [x, y, z] that turning and scaling leave in place, such as a joint. Else the middle of the piece"
+    }
+   },
+   "required": [
+    "note",
+    "name"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "bend",
+  "description": "Moves, turns or scales a piece of the figure where it is, or an added part. The surface beside it follows softly.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "region": {
+     "type": "object",
+     "description": "A box around a piece of the figure. A side you leave out is not limited. Full 3D figures only.",
+     "properties": {
+      "x": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "y": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "z": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "near": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3,
+       "description": "Take only the connected piece in the box that is nearest to this point [x, y, z]"
+      }
+     },
+     "additionalProperties": false
+    },
+    "part": {
+     "type": "string",
+     "description": "The name of a part that was added, instead of region"
+    },
+    "soft": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Over how many units beside it the surface follows, 40 if not given"
+    },
+    "move": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "[dx, dy, dz], y down"
+    },
+    "turn": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "Degrees round the axes [x, y, z]. Round z, above 0: anticlockwise as seen from the front. Round x: its top tips towards the viewer. Round y: its front turns to the right"
+    },
+    "scale": {
+     "description": "One number, or [x, y, z]",
+     "anyOf": [
+      {
+       "type": "number",
+       "minimum": 0.05,
+       "maximum": 20
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number",
+        "minimum": 0.05,
+        "maximum": 20
+       },
+       "minItems": 1,
+       "maxItems": 200
+      }
+     ]
+    },
+    "about": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 3,
+     "maxItems": 3,
+     "description": "The point [x, y, z] that turning and scaling leave in place, such as a joint. Else the middle of the piece"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "cut",
+  "description": "Takes a piece of the figure (region) or an added part away. The cut is closed.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "region": {
+     "type": "object",
+     "description": "A box around a piece of the figure. A side you leave out is not limited. Full 3D figures only.",
+     "properties": {
+      "x": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "y": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "z": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2,
+       "description": "[from, to]"
+      },
+      "near": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3,
+       "description": "Take only the connected piece in the box that is nearest to this point [x, y, z]"
+      }
+     },
+     "additionalProperties": false
+    },
+    "part": {
+     "type": "string",
+     "description": "The name of a part that was added, instead of region"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "ask_for_picture",
+  "description": "For a wish that needs a whole object of its own (an animal, a person, a vehicle, a building, a scene) or anything else too large to build by hand: shows the user a button to add a picture, which the app turns into an object they can work with. Use it at once, before building anything.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "what": {
+     "type": "string",
+     "maxLength": 80,
+     "description": "What the picture should show, in a few words"
+    }
+   },
+   "required": [
+    "note",
+    "what"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "undo",
+  "description": "Takes back your last changes, of any kind, one by one.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "note": {
+     "type": "string",
+     "description": "What you are doing and why, in one short plain sentence. The user reads it while you work."
+    },
+    "steps": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 50,
+     "description": "How many. 1 if not given"
+    }
+   },
+   "required": [
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

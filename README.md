@@ -87,11 +87,12 @@ One picture never shows the back, so the app works it out. When you have a side 
 
 ## Run it on your computer
 This is the full app: it converts your own pictures. For Linux, with [uv](https://docs.astral.sh/uv/getting-started/installation/).
-An NVIDIA card makes it quick; without one it is slower.
+A graphics card with Vulkan and about 9 GB of free memory makes it quick: a photo relief takes 10 to 25 seconds. Without one the processor does it, in
+several minutes. It is tested on NVIDIA; AMD and Intel cards should work too, but nobody has tried them yet.
 ```
 git clone https://github.com/adamspencerbarnett-afk/Atoms_3D_Converter.git
 cd Atoms_3D_Converter
-./setup.sh             # once, about 5 GB
+./setup.sh             # once, about 3 GB
 ./run.sh               # opens http://127.0.0.1:8353
 ```
 - Full 3D needs about 24 GB more and an NVIDIA card with 24 GB: `./setup.sh --full3d`

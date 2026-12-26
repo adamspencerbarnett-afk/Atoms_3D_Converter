@@ -43,7 +43,7 @@ machine were taken out, because they could contradict it. The crystal always lie
  │ stage.js    crystal view (Three.js)  │ ◄─────────── │ pictures.py  cut out, relief      │
  │ box.js      an object's box          │              │ views.py     front, side, back    │
  │ engine/     no page, no server:      │  shape       │ solid.py     full 3D (ComfyUI)    │
- │   shape.js  grid or mesh -> mm       │              │                                  │
+ │   shape.js  grid or mesh -> mm       │              │ models.py    picture models      │
  │   marks.js  sharp, texture, folds    │              └──────────────────────────────────┘
  │   auto.js   size -> gaps, layers     │
  │   dots.js   surface -> safe dots     │

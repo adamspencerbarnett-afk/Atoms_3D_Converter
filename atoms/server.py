@@ -28,7 +28,7 @@ from urllib.parse import unquote, urlsplit
 import numpy as np
 from PIL import Image
 
-from . import chat, pictures, solid, views
+from . import chat, models, pictures, solid, views
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 WORK = solid.HOME / "work"
@@ -103,7 +103,7 @@ def shape_job(job: dict, pid: str, kind: str, cut: bool) -> None:
                                 {"height": (r["height"] * 65535).round().astype("<u2"), "mask": r["mask"].astype("u1"),
                                  "light": (r["light"] * 255).round().astype("u1")})
                 else:
-                    pictures.release()
+                    models.release()
                     s = solid.make(seen, tell)
                     v = s["light"]
                     facts = {"mean": round(float(v.mean()), 3), "spread": round(float(v.std()), 3), "dark": round(float((v < 0.2).mean()), 3)}
@@ -466,6 +466,7 @@ def main() -> None:
     finally:
         chat.stop()
         solid.stop()
+        models.stop()
         tidy(lock)
 
 

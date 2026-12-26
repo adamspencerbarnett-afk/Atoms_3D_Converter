@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Atoms 3d Converter | Developer: Adam S. Barnett | MIT License
 # Sets up Atoms 3d Converter. Safe to run again.
-#   ./setup.sh            the app and the photo relief (about 5 GB with its models)
+#   ./setup.sh            the app and the photo relief (about 3 GB with its models)
 #   ./setup.sh --autostart     the app starts by itself when its page or the website asks for it, and stops after the last tab; --no-autostart ends that
 #   ./setup.sh --full3d   also full 3D: ComfyUI and Pixal3D in ~/.atoms3d (about 24 GB, an NVIDIA card with 24 GB)
 set -euo pipefail
@@ -32,17 +32,18 @@ export UV_HTTP_TIMEOUT=500 HF_HUB_DISABLE_TELEMETRY=1
 
 # Python and its libraries, in the project's own .venv
 [ -x .venv/bin/python ] || uv venv -q --python 3.12 .venv
-if command -v nvidia-smi >/dev/null; then ort="onnxruntime-gpu[cuda,cudnn]==1.32.0"; else ort="onnxruntime==1.32.0"; fi
-uv pip install -q --python .venv/bin/python "$ort" numpy==2.5.5 pillow==13.0.0 huggingface_hub==2.8.0 pytest
+# Versions up to December 2026 used NVIDIA's CUDA: its libraries go, and so does the runtime that lies in the same folder as the new one
+old="$(uv pip list -q --python .venv/bin/python --format freeze | sed -n 's/^\(onnxruntime-gpu\|nvidia-[a-z0-9-]*\)==.*/\1/p')"
+if [ -n "$old" ]; then
+  uv pip uninstall -q --python .venv/bin/python $old
+  uv pip uninstall -q --python .venv/bin/python onnxruntime 2>/dev/null || true
+fi
+uv pip install -q --python .venv/bin/python onnxruntime==1.32.0 onnxruntime-ep-webgpu==0.6.0 onnx==1.24.0 numpy==2.5.5 pillow==13.0.0 huggingface_hub==2.8.0 pytest
 
 # The models that cut out the subject and read its depth
 echo "Fetching the picture models (once)..."
-.venv/bin/python - <<'PY'
-from huggingface_hub import hf_hub_download
-from atoms import pictures
-pictures._fetch_cut()
-hf_hub_download(pictures.DEPTH[0], pictures.DEPTH[1], revision=pictures.DEPTH[2])
-PY
+.venv/bin/python -m atoms.models fetch
+[ -n "$(ldconfig -p 2>/dev/null | grep -F libvulkan.so.1)" ] || echo "Note: Vulkan is missing, so the picture models run on the processor, which is slow. On Ubuntu: sudo apt install libvulkan1"
 
 # Optional: the separate 3D engine and its model
 if [ "${1:-}" = "--full3d" ]; then
